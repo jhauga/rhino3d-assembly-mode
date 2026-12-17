@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Matches the plugin's target so the plain sources compile identically here. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>AssemblyMode.Core.Tests</RootNamespace>
+    <AssemblyName>AssemblyMode.Core.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- These folders never reference RhinoCommon or Eto, so they compile straight into
+         this test assembly and run without Rhino installed. Core/Runtime, Commands and
+         Views need Rhino and are covered by the in-Rhino suites instead. -->
+    <Compile Include="../../src/AssemblyMode/Core/Math/**/*.cs" />
+    <Compile Include="../../src/AssemblyMode/Core/Model/**/*.cs" />
+    <Compile Include="../../src/AssemblyMode/Core/Solver/**/*.cs" />
+    <Compile Include="../../src/AssemblyMode/Core/Tools/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

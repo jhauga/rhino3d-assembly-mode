@@ -7,7 +7,8 @@ using Rhino.UI;
 namespace AssemblyMode
 {
   /// <summary>
-  /// The Assembly Mode plug-in. Registers the Assembly Mode panel when Rhino loads it.
+  /// The Assembly Mode plug-in. Registers the Assembly Mode panel when Rhino loads it
+  /// and exposes the scripting object other plug-ins and scripts call.
   /// </summary>
   public class AssemblyModePlugin : PlugIn
   {
@@ -51,6 +52,12 @@ namespace AssemblyMode
         return LoadReturnCode.ErrorShowDialog;
       }
     }
+
+    /// <summary>
+    /// The object scripts get from RhinoApp.GetPlugInObject("AssemblyMode") and other
+    /// plug-ins get from PlugIn.GetPlugInObject.
+    /// </summary>
+    public override object GetPlugInObject() => new AssemblyModeScriptObject();
 
     static System.Drawing.Icon LoadPanelIcon()
     {

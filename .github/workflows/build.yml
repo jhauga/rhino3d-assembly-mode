@@ -1,0 +1,41 @@
+# Builds the plugin and runs the unit tests on every push and pull request,
+# then uploads the built plugin. The in-Rhino test suites need Rhino, a licence
+# and a desktop session, so they do not run here: see tests/README.md.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the plugin
+        run: dotnet build src/AssemblyMode/AssemblyMode.csproj -c Release
+
+      - name: Run the unit tests
+        run: dotnet test tests/AssemblyMode.Core.Tests/AssemblyMode.Core.Tests.csproj
+
+      - name: Upload the plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: AssemblyMode-rhp
+          path: |
+            src/AssemblyMode/bin/Release/net8.0/AssemblyMode.rhp
+            src/AssemblyMode/bin/Release/net8.0/AssemblyMode.deps.json
+          if-no-files-found: error

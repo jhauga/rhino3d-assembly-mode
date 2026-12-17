@@ -13,3 +13,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The plugin loads in Rhino 8 at startup and registers the Assembly Mode
   panel, which shows a header, an empty tree and the version.
 - The `AssemblyMode` command, which opens the panel.
+- A scripting object, reached with `RhinoApp.GetPlugInObject("AssemblyMode")`,
+  that reports the plugin's version.
+- A unit test project, a smoke suite that runs inside Rhino, the launcher
+  `tests/run-tests.ps1` for both, and a workflow that builds the plugin and
+  runs the unit tests.
