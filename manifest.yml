@@ -1,0 +1,21 @@
+name: assembly-mode
+version: 1.0.0-alpha.0.0.0
+authors:
+  - John Haugabook
+description: >
+  Assembly modeling for Rhino 8. Parts become components, mates join their
+  faces, edges and points, and a built-in solver moves the components so
+  every mate holds. A dockable panel shows the components and the mates as
+  a tree, and every control in it runs a command that can also be typed,
+  scripted and undone.
+keywords:
+  - assembly
+  - mates
+  - constraints
+  - solver
+  - components
+  - blocks
+  - panel
+# Resolved against the root of the built package, not the repository. The
+# package is assembled with icon.png next to this manifest.
+icon: icon.png

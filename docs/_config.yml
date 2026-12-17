@@ -1,0 +1,3 @@
+title: "Assembly Mode"
+description: "A Rhino 8 plugin for assembly modeling: components, mates between their faces, edges and points, and a built-in solver that keeps every mate true."
+theme: jekyll-theme-primer

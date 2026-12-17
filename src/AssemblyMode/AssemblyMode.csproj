@@ -1,0 +1,87 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Rhino 8 hosts .NET 8 from service release 8.20 on. -->
+    <TargetFramework>net8.0</TargetFramework>
+
+    <!-- Renames the build output AssemblyMode.dll to AssemblyMode.rhp so Rhino loads it. -->
+    <TargetExt>.rhp</TargetExt>
+
+    <!-- Emits .deps.json and copies non-framework dependencies next to the output so the
+         plugin resolves its own dependency graph inside Rhino's host process. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+
+    <RootNamespace>AssemblyMode</RootNamespace>
+    <AssemblyName>AssemblyMode</AssemblyName>
+    <LangVersion>latest</LangVersion>
+
+    <!-- NU1701: expected for the pinned RhinoCommon package; Rhino supplies the real
+         assemblies at run time. CA1416: System.Drawing.Icon is used only for the panel
+         icon and Rhino provides the implementation on every platform it runs on. -->
+    <NoWarn>NU1701;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- The version lives here. The SDK turns these properties into the assembly's
+         attributes, so Properties/AssemblyInfo.cs holds only what the SDK does not
+         generate. manifest.yml and the first heading of CHANGELOG.md carry the same
+         version. -->
+    <Version>1.0.0-alpha.0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+
+    <!-- Keeps the informational version equal to <Version>, with no commit id added. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+
+    <!-- Rhino takes the plug-in's name from the assembly title. Scripts look the
+         plug-in up by this name, so it stays one word. -->
+    <AssemblyTitle>AssemblyMode</AssemblyTitle>
+    <Title>Assembly Mode</Title>
+    <Product>Assembly Mode</Product>
+    <Description>Assembly modeling for Rhino: parts become components, mates join their faces, edges and points, and a built-in solver keeps every mate true.</Description>
+    <Company>John Haugabook</Company>
+    <Copyright>Copyright 2026 John Haugabook</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile against RhinoCommon but never copy it to output: Rhino already has it
+         loaded, and a stale copy next to the .rhp shadows Rhino's own at load time. -->
+    <PackageReference Include="RhinoCommon" Version="8.0.23304.9001" ExcludeAssets="runtime" />
+    <!-- Needed only because the panel icon is constructed from an embedded .ico stream. -->
+    <PackageReference Include="System.Drawing.Common" Version="8.0.0" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Icons ship inside the assembly. Manifest resource names follow
+         <RootNamespace>.<FolderPath>.<file>, e.g. AssemblyMode.Resources.AssemblyMode.ico -->
+    <EmbeddedResource Include="Resources\**\*" />
+  </ItemGroup>
+
+  <!-- A running Rhino keeps the loaded .rhp locked for the life of its process, which
+       fails the final copy of a rebuild (MSB3021/MSB3027). Windows will not delete or
+       overwrite a locked assembly but does allow renaming it, so the previous output is
+       moved aside before every build. The renamed copies cannot be deleted until their
+       Rhino has exited, which is why cleanup of stale ones runs here too. The fresh
+       binary loads on the next Rhino restart. -->
+  <Target Name="SidestepRhinoFileLock" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'">
+    <PropertyGroup>
+      <PluginOutput>$(ProjectDir)$(OutputPath)$(AssemblyName).rhp</PluginOutput>
+    </PropertyGroup>
+    <!-- Stale renamed copies delete once their Rhino has exited; ones still held
+         by a running Rhino are skipped silently and cleaned up on a later build. -->
+    <Exec Command="del /f /q &quot;$(PluginOutput).locked-*&quot; 2&gt;nul"
+          IgnoreExitCode="true" EchoOff="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" />
+    <!-- Deleting a loaded assembly fails; renaming it succeeds, so try delete
+         first and rename only what survives. -->
+    <Exec Command="del /f /q &quot;$(PluginOutput)&quot; 2&gt;nul"
+          Condition="Exists('$(PluginOutput)')"
+          IgnoreExitCode="true" EchoOff="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" />
+    <Move SourceFiles="$(PluginOutput)"
+          DestinationFiles="$(PluginOutput).locked-$([System.DateTime]::Now.Ticks)"
+          Condition="Exists('$(PluginOutput)')"
+          ContinueOnError="true" />
+  </Target>
+
+</Project>
