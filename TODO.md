@@ -22,12 +22,12 @@ Next version: minor.
 Next version: minor.
 
 - [x] Solve mates with the built-in solver
-- [ ] Add coincident, concentric and distance mates
-- [ ] Add angle, parallel, perpendicular and tangent mates
-- [ ] Add insert and lock mates
-- [ ] Edit, flip, suppress and delete a mate
-- [ ] Drag a component within the motion its mates leave free
-- [ ] Keep mates solved after Rhino's own move and rotate
+- [x] Add coincident, concentric and distance mates
+- [x] Add angle, parallel, perpendicular and tangent mates
+- [x] Add insert and lock mates
+- [x] Edit, flip, suppress and delete a mate
+- [x] Drag a component within the motion its mates leave free
+- [x] Keep mates solved after Rhino's own move and rotate
 - [x] Save the assembly in the model file and undo every change
 
 ## Tools

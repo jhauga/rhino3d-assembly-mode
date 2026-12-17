@@ -16,7 +16,10 @@ import asm_harness as h
 SUITE = h.Suite("smoke", "the plugin loads and registers")
 
 # Every command the plugin registers. A command added to the plugin is added here.
-COMMANDS = ["AssemblyMode", "AsmMakeComponent", "AsmPlace", "AsmRemove", "AsmGround", "AsmSolve"]
+COMMANDS = ["AssemblyMode", "AsmMakeComponent", "AsmPlace", "AsmRemove", "AsmGround", "AsmSolve",
+            "AsmMate", "AsmCoincident", "AsmConcentric", "AsmDistance", "AsmAngle", "AsmParallel",
+            "AsmPerpendicular", "AsmTangent", "AsmInsert", "AsmLock", "AsmEditMate", "AsmSuppress",
+            "AsmDeleteMate", "AsmDrag", "AsmOptions"]
 
 CSPROJ_VERSION_RE = re.compile(r"<Version>([^<]+)</Version>")
 MANIFEST_VERSION_RE = re.compile(r"^version:\s*(\S+)\s*$", re.MULTILINE)

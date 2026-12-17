@@ -22,7 +22,7 @@ namespace AssemblyMode.Core.Solver
     public int MaxIterations { get; set; } = 100;
 
     /// <summary>
-    /// The most steps the run that follows the goals may take. A drag solves again on
+    /// The most rounds that following the goals may take. A drag solves again on
     /// every mouse move, each time from where the last one ended, so it can set this
     /// low and still arrive.
     /// </summary>
@@ -40,11 +40,14 @@ namespace AssemblyMode.Core.Solver
     /// <summary>The weight of a goal's residuals next to a constraint's.</summary>
     public double GoalWeight { get; set; } = 1e-3;
 
-    /// <summary>The run that follows the goals stops once a step is smaller than this.</summary>
-    public double GoalStepTolerance { get; set; } = 1e-7;
+    /// <summary>Following the goals stops once a round brings them nearer by less than this.</summary>
+    public double GoalStepTolerance { get; set; } = 1e-9;
 
-    /// <summary>The run that follows the goals stops once a step lowers the cost by less than this share.</summary>
-    public double GoalGainTolerance { get; set; } = 1e-6;
+    /// <summary>The most one body may turn in one round of following the goals, in radians.</summary>
+    public double GoalTurnLimit { get; set; } = 0.35;
+
+    /// <summary>The most one body may shift in one round of following the goals, in units of the group's length.</summary>
+    public double GoalShiftLimit { get; set; } = 0.5;
 
     /// <summary>How many times a group may be nudged off a flat point.</summary>
     public int MaxKicks { get; set; } = 3;

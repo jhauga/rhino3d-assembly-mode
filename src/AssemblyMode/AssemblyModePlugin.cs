@@ -63,6 +63,7 @@ namespace AssemblyMode
         RhinoDoc.UndeleteRhinoObject += OnObjectChanged;
         RhinoDoc.ReplaceRhinoObject += OnObjectReplaced;
         RhinoDoc.ModifyObjectAttributes += OnAttributesChanged;
+        AutoSolveWatcher.Start();
         return LoadReturnCode.Success;
       }
       catch (Exception ex)

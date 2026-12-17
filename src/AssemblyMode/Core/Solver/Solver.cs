@@ -100,11 +100,11 @@ namespace AssemblyMode.Core.Solver
         int iterations = 0;
         int kicks = 0;
 
-        // With goals: first follow them as soft residuals, then drop them and solve
+        // With goals: first follow them as far as the constraints allow, then solve
         // the constraints alone from there, so the constraints hold exactly and the
         // goals as nearly as the constraints allow.
         if (part.Goals.Count > 0)
-          Run(system, true, options, ref iterations, ref kicks);
+          Follow(system, options, ref iterations);
         Exit exit = Run(system, false, options, ref iterations, ref kicks);
 
         system.Judge(constraintResults, options);
@@ -205,6 +205,122 @@ namespace AssemblyMode.Core.Solver
     }
 
     /// <summary>
+    /// Follows the goals of a group. Each round takes one step toward the goals along
+    /// the movements the constraints leave free, then puts the constraints back
+    /// exactly; the round is kept when the goals came nearer.
+    ///
+    /// The step comes from the constraints and the goals solved together, the goals
+    /// weighing little, so to first order it does not bend a constraint. It is
+    /// limited in size, because a movement that is free to first order, such as a
+    /// part turning on a pin, leaves the constraints at second order; the limit keeps
+    /// that small enough for the correction to undo. Solving goals and constraints as
+    /// one cost instead would reject every step of any size: the constraints weigh a
+    /// million times more than a goal, so the slightest bend outweighs all progress.
+    /// </summary>
+    static void Follow(GroupSystem system, SolveOptions options, ref int iterations)
+    {
+      int n = system.Unknowns;
+      if (n == 0)
+        return;
+
+      var r = new double[system.Rows];
+      var gradient = new double[n];
+      var rhs = new double[n];
+      double weight = options.GoalWeight;
+      double lambda = System.Math.Max(options.InitialDamping * weight * weight, options.MinDamping);
+      int noKicks = options.MaxKicks;
+      double reach = 1.0;
+
+      system.Residual(r, true);
+      double miss = system.GoalMiss(r);
+      bool held = system.Holds(r, options);
+
+      for (int round = 0; round < options.MaxGoalIterations; round++)
+      {
+        if (held && miss < options.ResidualTolerance)
+          return;
+
+        system.Differentiate(true);
+        var normal = new Matrix(n, n);
+        system.Assemble(r, true, gradient, normal);
+        double largest = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+          rhs[i] = -gradient[i];
+          largest = System.Math.Max(largest, normal[i, i]);
+        }
+        if (largest <= 0.0)
+          largest = 1.0;
+
+        double[] dx = null;
+        double damping = lambda;
+        for (int attempt = 0; attempt < 6 && dx == null; attempt++)
+        {
+          Matrix damped = normal.Clone();
+          for (int i = 0; i < n; i++)
+            damped[i, i] += damping * (normal[i, i] + largest);
+          double[] solved;
+          if (Matrix.TrySolveCholesky(damped, rhs, out solved) && IsFinite(solved))
+            dx = solved;
+          else
+            damping *= 100.0;
+        }
+        if (dx == null)
+          return;
+
+        // No body shifts or turns more than the limits allow, and less after a round
+        // that had to be taken back.
+        double scale = 1.0;
+        for (int body = 0; body < n / 6; body++)
+        {
+          int c = 6 * body;
+          double shift = System.Math.Sqrt(dx[c] * dx[c] + dx[c + 1] * dx[c + 1] + dx[c + 2] * dx[c + 2]);
+          double turn = System.Math.Sqrt(dx[c + 3] * dx[c + 3] + dx[c + 4] * dx[c + 4] + dx[c + 5] * dx[c + 5]);
+          if (shift > reach * options.GoalShiftLimit)
+            scale = System.Math.Min(scale, reach * options.GoalShiftLimit / shift);
+          if (turn > reach * options.GoalTurnLimit)
+            scale = System.Math.Min(scale, reach * options.GoalTurnLimit / turn);
+        }
+        if (scale < 1.0)
+        {
+          for (int i = 0; i < n; i++)
+            dx[i] *= scale;
+        }
+        if (MaxAbs(dx) < options.GoalStepTolerance)
+          return;
+
+        Pose[] before = system.Save();
+        system.Step(dx);
+        Run(system, false, options, ref iterations, ref noKicks);
+
+        var after = new double[system.Rows];
+        system.Residual(after, true);
+        double missNow = system.GoalMiss(after);
+        bool heldNow = system.Holds(after, options);
+
+        // Kept when the constraints hold and the goals came nearer, or when the
+        // constraints did not hold before and do now.
+        bool better = heldNow && (!held || missNow < miss - options.GoalStepTolerance * 1e-3);
+        if (!better)
+        {
+          system.Restore(before);
+          reach *= 0.25;
+          if (reach < 1e-3)
+            return;
+          continue;
+        }
+
+        iterations++;
+        double gained = held ? miss - missNow : double.MaxValue;
+        r = after;
+        miss = missNow;
+        held = true;
+        if (gained < options.GoalStepTolerance)
+          return;
+      }
+    }
+
+    /// <summary>
     /// One Levenberg-Marquardt run over a group, with or without its goals. Solves
     /// (J^T J + lambda (diag(J^T J) + m I)) dx = -J^T r with Cholesky, m being the
     /// largest entry of that diagonal; a step that lowers the cost is taken and
@@ -225,10 +341,7 @@ namespace AssemblyMode.Core.Solver
       if (n == 0)
         return Exit.Converged;
 
-      // With goals in, a run ends on a small step: the goals are only wishes, and
-      // a wish that cannot be met leaves a residual that never falls to zero. The
-      // run that follows makes the constraints exact, so this one need not be.
-      double stepTolerance = withGoals ? System.Math.Max(options.StepTolerance, options.GoalStepTolerance) : options.StepTolerance;
+      double stepTolerance = options.StepTolerance;
 
       var r = new double[system.Rows];
       var trial = new double[system.Rows];
@@ -237,11 +350,7 @@ namespace AssemblyMode.Core.Solver
 
       system.Residual(r, withGoals);
       double cost = GroupSystem.SumOfSquares(r);
-      // A goal's share of J^T J carries the square of its small weight. The damping
-      // starts that much lower with goals in, or it would hold the goals back.
-      double startDamping = withGoals
-        ? System.Math.Max(options.InitialDamping * options.GoalWeight * options.GoalWeight, options.MinDamping)
-        : options.InitialDamping;
+      double startDamping = options.InitialDamping;
       double lambda = startDamping;
       int steps = 0;
 
@@ -252,7 +361,7 @@ namespace AssemblyMode.Core.Solver
           worst = System.Math.Max(worst, system.MaxGoalResidual(r));
         if (worst < options.ResidualTolerance)
           return Exit.Converged;
-        if (steps >= (withGoals ? options.MaxGoalIterations : options.MaxIterations))
+        if (steps >= options.MaxIterations)
           return Exit.IterationCap;
 
         system.Differentiate(withGoals);
@@ -291,7 +400,6 @@ namespace AssemblyMode.Core.Solver
 
             if (trialCost < cost)
             {
-              double gained = cost - trialCost;
               double[] swap = r;
               r = trial;
               trial = swap;
@@ -299,8 +407,7 @@ namespace AssemblyMode.Core.Solver
               lambda = System.Math.Max(lambda / 3.0, options.MinDamping);
               steps++;
               iterations++;
-              // With goals in, a run that barely gains any more has found its balance.
-              died = withGoals && gained <= options.GoalGainTolerance * cost;
+              died = false;
               break;
             }
             system.Restore(before);

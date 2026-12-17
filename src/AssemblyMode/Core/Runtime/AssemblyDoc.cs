@@ -75,6 +75,9 @@ namespace AssemblyMode.Core.Runtime
     /// <summary>The report of the last solve or check, or null when the model changed since.</summary>
     public SolveReport LastReport { get; set; }
 
+    /// <summary>The components Rhino's own tools moved since the last solve. They lead the next one.</summary>
+    public HashSet<Guid> Dirty { get; } = new HashSet<Guid>();
+
     /// <summary>True while the plug-in itself is moving components, so that its own moves are not mistaken for the user's.</summary>
     public bool Writing { get; set; }
 

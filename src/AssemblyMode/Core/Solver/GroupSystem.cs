@@ -122,8 +122,9 @@ namespace AssemblyMode.Core.Solver
     /// Sets the characteristic length and the pivots from where the group stands now.
     /// The length is the largest extent of the box around the entity anchors and the
     /// goal points, or 1 when that is below 1e-9. A body's pivot is the middle of its
-    /// own anchors, kept in the body's coordinates so that it moves with the body; a
-    /// body with no anchor turns about its origin. Call it once, after the last term
+    /// own mate anchors, kept in the body's coordinates so that it moves with the body;
+    /// a body with no mate turns about the point a goal holds it by, or about its
+    /// origin. Call it once, after the last term
     /// is added and before the first residual is taken.
     /// </summary>
     public void Measure()
@@ -163,17 +164,30 @@ namespace AssemblyMode.Core.Solver
           continue;
         }
 
+        // A goal's points size the group but do not move a pivot: a part that turns
+        // on its mates turns about them, wherever it is grabbed.
         var pointGoal = term.Goal as PointGoal;
         if (pointGoal != null)
         {
-          include(PoseOf(term.BodyA).Apply(pointGoal.LocalPoint), term.LocalA);
+          include(PoseOf(term.BodyA).Apply(pointGoal.LocalPoint), -1);
           include(pointGoal.Target, -1);
         }
         var poseGoal = term.Goal as PoseGoal;
         if (poseGoal != null)
         {
-          include(PoseOf(term.BodyA).Translation, term.LocalA);
+          include(PoseOf(term.BodyA).Translation, -1);
           include(poseGoal.Target.Translation, -1);
+        }
+      }
+
+      // A body with a goal and no mate turns about the point it is held by.
+      foreach (Term term in _terms)
+      {
+        var grabbed = term.Goal as PointGoal;
+        if (grabbed != null && term.LocalA >= 0 && counts[term.LocalA] == 0)
+        {
+          sums[term.LocalA] = PoseOf(term.BodyA).Apply(grabbed.LocalPoint);
+          counts[term.LocalA] = 1;
         }
       }
 
@@ -284,6 +298,26 @@ namespace AssemblyMode.Core.Solver
           max = System.Math.Max(max, System.Math.Abs(r[term.Row + i]));
       }
       return _goalWeight > 0.0 ? max / _goalWeight : max;
+    }
+
+    /// <summary>
+    /// How far the goals are from being met: the length of all the goal residuals in
+    /// <paramref name="r"/> taken together, with the goal weight taken out. The largest
+    /// one alone would not do: a goal that cannot be met in one direction would hide
+    /// all progress in the others.
+    /// </summary>
+    public double GoalMiss(double[] r)
+    {
+      double sum = 0.0;
+      foreach (Term term in _terms)
+      {
+        if (!term.IsGoal)
+          continue;
+        for (int i = 0; i < term.Count; i++)
+          sum += r[term.Row + i] * r[term.Row + i];
+      }
+      double length = System.Math.Sqrt(sum);
+      return _goalWeight > 0.0 ? length / _goalWeight : length;
     }
 
     public static double SumOfSquares(double[] r)

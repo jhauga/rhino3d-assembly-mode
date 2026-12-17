@@ -28,6 +28,59 @@ namespace AssemblyMode.Core.Runtime
     /// <summary>From the object's own coordinates into the component's frame.</summary>
     public Transform ToComponent;
 
+    Mesh[] _faceMeshes;
+    Point3d[][] _edgePoints;
+
+    /// <summary>
+    /// One mesh per face of the Brep, in face order, for hit testing and for drawing
+    /// a face. Made on first use and kept. Empty when the object has no faces.
+    /// </summary>
+    public Mesh[] FaceMeshes()
+    {
+      if (_faceMeshes == null)
+      {
+        Mesh[] made = Brep == null ? null : Mesh.CreateFromBrep(Brep, MeshingParameters.FastRenderMesh);
+        // One mesh per face is what makes an index a face index; anything else is unusable.
+        _faceMeshes = made != null && made.Length == Brep.Faces.Count ? made : new Mesh[0];
+      }
+      return _faceMeshes;
+    }
+
+    /// <summary>
+    /// Points along one edge of the Brep, or along the curve when the object is a
+    /// curve, close enough together to stand for it on screen.
+    /// </summary>
+    public Point3d[] EdgePoints(int index)
+    {
+      int count = Brep != null ? Brep.Edges.Count : (Geometry is Curve ? 1 : 0);
+      if (index < 0 || index >= count)
+        return new Point3d[0];
+      if (_edgePoints == null)
+        _edgePoints = new Point3d[count][];
+      if (_edgePoints[index] == null)
+      {
+        Curve curve = Brep != null ? (Curve)Brep.Edges[index] : (Curve)Geometry;
+        if (curve.IsLinear())
+        {
+          _edgePoints[index] = new[] { curve.PointAtStart, curve.PointAtEnd };
+        }
+        else
+        {
+          double[] parameters = curve.DivideByCount(32, true);
+          var points = new List<Point3d>();
+          if (parameters != null)
+          {
+            foreach (double t in parameters)
+              points.Add(curve.PointAt(t));
+            if (curve.IsClosed && points.Count > 0)
+              points.Add(points[0]);
+          }
+          _edgePoints[index] = points.ToArray();
+        }
+      }
+      return _edgePoints[index];
+    }
+
     public bool SamePath(IReadOnlyList<Guid> other)
     {
       if (other == null || other.Count != Path.Length)

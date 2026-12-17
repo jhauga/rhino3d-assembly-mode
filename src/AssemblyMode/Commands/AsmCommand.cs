@@ -103,6 +103,44 @@ namespace AssemblyMode.Commands
       }
     }
 
+    /// <summary>
+    /// Asks for the names of mates, one after another, until Enter. A name may be put
+    /// in quotes, and several may be given at once with commas between them.
+    /// <paramref name="optionName"/> adds a list option to the prompt.
+    /// </summary>
+    protected static Result AskMateNames(RhinoDoc doc, string prompt, string optionName, string[] optionValues,
+                                         ref int current, out List<string> names)
+    {
+      names = new List<string>();
+      for (;;)
+      {
+        var get = new GetString();
+        get.SetCommandPrompt(names.Count == 0 ? prompt : "Next mate, or Enter when done");
+        get.AcceptNothing(true);
+        int option = optionName == null ? -1 : get.AddOptionList(optionName, optionValues, current);
+
+        GetResult got = get.Get();
+        if (got == GetResult.Nothing)
+          break;
+        if (got == GetResult.Option)
+        {
+          if (get.OptionIndex() == option)
+            current = get.Option().CurrentListOptionIndex;
+          continue;
+        }
+        if (got != GetResult.String)
+          return Result.Cancel;
+
+        foreach (string part in (get.StringResult() ?? string.Empty).Split(','))
+        {
+          string name = part.Trim().Trim('"');
+          if (name.Length > 0)
+            names.Add(name);
+        }
+      }
+      return names.Count > 0 ? Result.Success : Result.Nothing;
+    }
+
     /// <summary>Prints a report: the status, then each mate and each component.</summary>
     internal static void Print(SolveReport report)
     {

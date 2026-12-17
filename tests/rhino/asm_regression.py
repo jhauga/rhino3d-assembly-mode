@@ -519,3 +519,429 @@ def place_command(ctx):
     for item in (first, second):
         doc.Objects.Delete(System.Guid(str(item["id"])), True)
     h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
+
+
+# ---- Mate commands, picking, dragging and solving after moves ---------------
+
+
+def spare_block(ctx, shift):
+    """A second instance of the Block's block, made a component, at a shift."""
+    doc = ctx.doc
+    definition = m.find(doc, S["Block:1"]).InstanceDefinition
+    spare = str(doc.Objects.AddInstanceObject(definition.Index, G.Transform.Translation(*shift)))
+    h.equal(str(ctx.api.MakeComponent(spare, "")).lower(), spare.lower(), "the spare block is a component")
+    return spare, str(m.find(doc, spare).Attributes.Name)
+
+
+def point_text(point):
+    return "%s,%s,%s" % (repr(float(point.X)), repr(float(point.Y)), repr(float(point.Z)))
+
+
+@SUITE.case("7 the mate commands with typed points build the same mates as the script object")
+def typed_points(ctx):
+    doc = ctx.doc
+    # A fresh Base and Block, 1000 up the y axis, the Block knocked off its seat.
+    base_block = m.find(doc, S["Base:1"]).InstanceDefinition
+    base = str(doc.Objects.AddInstanceObject(base_block.Index, G.Transform.Translation(0, 1000, 0)))
+    ctx.api.MakeComponent(base, "")
+    h.ok(bool(ctx.api.Ground(base, True)), "the fresh Base is grounded")
+    block, block_name = spare_block(ctx, (0, 0, 0))
+    m.move(doc, block, m.knocked(25, (1, 1, 1), (70, 970, 40)))
+    yield 3
+    before = len(m.model(ctx.api)["mates"])
+
+    one = ctx.run("_-AsmCoincident _Align=_AntiAligned 40,1040,10 " + point_text(m.to_world(doc, block, 22, 8, 0)))
+    yield 2
+    h.equal(one["result"], "Success", "AsmCoincident: %s" % one["printed"])
+    # A hole is given by a point on its center line as well as by a point on its wall.
+    two = ctx.run("_-AsmConcentric 20,1025,5 " + point_text(m.to_world(doc, block, 15, 15, 10)))
+    yield 2
+    h.equal(two["result"], "Success", "AsmConcentric: %s" % two["printed"])
+    three = ctx.run("_-AsmParallel _Align=_Aligned 0,1040,5 " + point_text(m.to_world(doc, block, 0, 22, 10)))
+    yield 2
+    h.equal(three["result"], "Success", "AsmParallel: %s" % three["printed"])
+
+    near(m.matrix(doc, block), [1, 0, 0, 5, 0, 1, 0, 1010, 0, 0, 1, 10, 0, 0, 0, 1], POSE, "the fresh Block's placement")
+    stored = m.model(ctx.api)["mates"]
+    h.equal(len(stored), before + 3, "three mates were added")
+    made = stored[before:]
+    first = m.model(ctx.api)["mates"][0:3]
+    for new, old in zip(made, first):
+        h.equal(new["type"], old["type"], "the mate's type")
+        h.equal(new["align"], old["align"], new["name"] + "'s alignment")
+        h.equal(new["a"]["signature"]["type"], old["a"]["signature"]["type"], new["name"] + "'s first entity")
+        h.equal(new["b"]["signature"]["type"], old["b"]["signature"]["type"], new["name"] + "'s second entity")
+    h.equal(m.component(ctx.api, block_name)["status"], "Fixed by mates", "the fresh Block's status")
+
+    refused = ctx.run("_-AsmCoincident 5000,5000,5000 0,0,0")
+    yield 2
+    h.equal(refused["result"], "Failure", "a point with nothing at it fails")
+
+    for item in made:
+        ctx.api.DeleteMate(item["name"])
+    doc.Objects.Delete(System.Guid(block), True)
+    doc.Objects.Delete(System.Guid(base), True)
+    yield 2
+    h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
+    h.equal(len(m.model(ctx.api)["mates"]), before, "the mate count again")
+
+
+@SUITE.case("8 moving the grounded Base makes every other component follow")
+def follow_the_base(ctx):
+    doc = ctx.doc
+    before = dict((name, m.matrix(doc, S[name])) for name in S)
+
+    m.move(doc, S["Base:1"], G.Transform.Translation(100, 0, 0))
+    h.ok(bool(ctx.api.Settle()), "Settle solved the assembly")
+    near(m.translation(doc, S["Base:1"]), (100, 0, 0), 1e-9, "the Base stays where it was put")
+    for name in ("Block:1", "Pin:1", "Pin:2"):
+        was = before[name]
+        near(m.translation(doc, S[name]), (was[3] + 100, was[7], was[11]), POSE, name + " followed by the same vector")
+    near(m.matrix(doc, S["Block:1"]), [1, 0, 0, 105, 0, 1, 0, 10, 0, 0, 1, 10, 0, 0, 0, 1], POSE, "Block:1's placement")
+    h.ok(all(status == "Solved" for status in m.statuses(ctx.api).values()), "every mate holds")
+
+    # The same without asking: once Rhino is idle the others follow by themselves.
+    m.move(doc, S["Base:1"], G.Transform.Translation(-100, 0, 0))
+    yield h.until(lambda: abs(m.translation(doc, S["Block:1"])[0] - 5.0) < POSE, 10, "Block:1 to follow the Base home")
+    for name in ("Block:1", "Pin:1", "Pin:2"):
+        was = before[name]
+        near(m.translation(doc, S[name]), (was[3], was[7], was[11]), POSE, name + " is home again")
+
+
+@SUITE.case("9 a part moved off its mates goes back onto them")
+def back_onto_mates(ctx):
+    doc = ctx.doc
+    m.move(doc, S["Block:1"], m.knocked(12, (0, 1, 0.3), (9, -4, 6)))
+    h.ok(m.largest_difference(m.matrix(doc, S["Block:1"]), [1, 0, 0, 5, 0, 1, 0, 10, 0, 0, 1, 10, 0, 0, 0, 1]) > 1.0, "the Block was moved")
+
+    h.ok(bool(ctx.api.Settle()), "Settle solved the assembly")
+    near(m.matrix(doc, S["Block:1"]), [1, 0, 0, 5, 0, 1, 0, 10, 0, 0, 1, 10, 0, 0, 0, 1], POSE, "Block:1 is back on its mates")
+    near(m.translation(doc, S["Pin:1"]), (20, 25, 0), POSE, "Pin:1 is still in the Block")
+    yield 3
+
+
+@SUITE.case("a Move command is followed by a solve, and two undos step back through both")
+def move_command_and_undo(ctx):
+    doc = ctx.doc
+    home = dict((name, m.matrix(doc, S[name])) for name in S)
+    select_only(ctx, S["Base:1"])
+    yield 2
+    ctx.run("_-Move 0,0,0 0,0,40")
+    yield h.until(lambda: abs(m.translation(doc, S["Block:1"])[2] - 50.0) < POSE, 10, "the solve after the Move")
+    near(m.translation(doc, S["Base:1"]), (0, 0, 40), 1e-9, "the Base was moved by the command")
+    near(m.translation(doc, S["Pin:2"]), (60, 25, 20), POSE, "Pin:2 followed")
+
+    ctx.run("_Undo")
+    yield 6
+    # The solve is undone and is not run again: the Base stays moved, the others are back.
+    near(m.translation(doc, S["Base:1"]), (0, 0, 40), 1e-9, "after one undo the Base is still moved")
+    near(m.matrix(doc, S["Block:1"]), home["Block:1"], 1e-9, "after one undo Block:1 is back where it was")
+    near(m.matrix(doc, S["Pin:2"]), home["Pin:2"], 1e-9, "and so is Pin:2")
+
+    ctx.run("_Undo")
+    yield 6
+    for name in S:
+        near(m.matrix(doc, S[name]), home[name], 1e-9, name + " after the second undo")
+    h.ok(all(status == "Solved" for status in m.statuses(ctx.api).values()), "every mate holds again")
+    doc.Objects.UnselectAll()
+
+
+@SUITE.case("10 AsmDistance undoes and redoes in one step")
+def distance_undo_redo(ctx):
+    doc = ctx.doc
+    spare, spare_name = spare_block(ctx, (120, 5, 0))
+    yield 2
+    start = m.matrix(doc, spare)
+    count = len(m.model(ctx.api)["mates"])
+
+    made = ctx.run("_-AsmDistance _Align=_AntiAligned 80,40,5 120,27,10 5")
+    yield 3
+    h.equal(made["result"], "Success", "AsmDistance: %s" % made["printed"])
+    name = m.model(ctx.api)["mates"][-1]["name"]
+    h.equal(m.mate(ctx.api, name)["type"], "Distance", "the new mate's type")
+    near([m.translation(doc, spare)[0]], [85.0], POSE, "the gap is 5")
+    seated = m.matrix(doc, spare)
+
+    ctx.run("_Undo")
+    yield 4
+    h.equal(len(m.model(ctx.api)["mates"]), count, "undo removed the mate")
+    near(m.matrix(doc, spare), start, 1e-9, "undo put the block back")
+
+    ctx.run("_Redo")
+    yield 4
+    h.equal(h.not_none(m.mate(ctx.api, name), "the mate after redo")["status"], "Solved", "redo brought the mate back")
+    near(m.matrix(doc, spare), seated, 1e-9, "redo moved the block again")
+    S["spare"] = spare
+    S["spare mate"] = name
+
+
+@SUITE.case("AsmEditMate, AsmSuppress and AsmDeleteMate, scripted")
+def edit_suppress_delete_commands(ctx):
+    doc = ctx.doc
+    spare = S.pop("spare")
+    name = S.pop("spare mate")
+    yield 2
+
+    edited = ctx.run('_-AsmEditMate "%s" _Value=12.5 _Enter' % name)
+    yield 2
+    h.equal(edited["result"], "Success", "AsmEditMate: %s" % edited["printed"])
+    near([m.translation(doc, spare)[0]], [92.5], POSE, "the gap is 12.5")
+
+    flipped = ctx.run('_-AsmEditMate "%s" _Flip=_Yes _Enter' % name)
+    yield 2
+    h.equal(flipped["result"], "Success", "AsmEditMate with Flip: %s" % flipped["printed"])
+    h.equal(m.mate(ctx.api, name)["value"], -12.5, "a flipped distance is on the other side")
+    near([m.translation(doc, spare)[0]], [67.5], POSE, "the block is 12.5 the other way")
+
+    ctx.run('_-AsmSuppress "%s" _State=_On _Enter' % name)
+    yield 2
+    h.equal(m.mate(ctx.api, name)["status"], "Suppressed", "suppressed by the command")
+    ctx.run('_-AsmSuppress "%s" _Enter' % name)
+    yield 2
+    h.equal(m.mate(ctx.api, name)["status"], "Solved", "toggled back by the command")
+
+    missing = ctx.run('_-AsmDeleteMate "NoSuchMate" _Enter')
+    yield 2
+    h.equal(missing["result"], "Failure", "a name that is not a mate fails")
+    ctx.run('_-AsmDeleteMate "%s" _Enter' % name)
+    yield 2
+    h.ok(m.mate(ctx.api, name) is None, "the mate is deleted")
+    doc.Objects.Delete(System.Guid(spare), True)
+    yield 2
+    h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
+
+
+@SUITE.case("AsmOptions turns solving after moves off and on, and sets the highlight colour")
+def options_command(ctx):
+    doc = ctx.doc
+    home = m.matrix(doc, S["Block:1"])
+    yield 2
+    ctx.run("_-AsmOptions _AutoSolve=_Off _Enter")
+    yield 2
+    h.equal(m.model(ctx.api)["settings"]["autoSolve"], False, "the stored setting")
+
+    m.move(doc, S["Base:1"], G.Transform.Translation(10, 0, 0))
+    yield 8
+    near(m.matrix(doc, S["Block:1"]), home, 0.0, "with it off, the Block does not follow the Base")
+    ctx.api.Settle()
+    near(m.matrix(doc, S["Block:1"]), home, 0.0, "and Settle moves nothing either while it is off")
+    h.equal(m.statuses(ctx.api)["Concentric1"], "Conflict", "the mates the move broke show Conflict")
+    m.move(doc, S["Base:1"], G.Transform.Translation(-10, 0, 0))
+    yield 3
+
+    ctx.run("_-AsmOptions _AutoSolve=_On _Highlight #3366CC _Enter")
+    yield 2
+    settings = m.model(ctx.api)["settings"]
+    h.equal(settings["autoSolve"], True, "solving after moves is on again")
+    h.equal(settings["highlight"], "#3366cc", "the highlight colour")
+    h.ok(all(status == "Solved" for status in m.statuses(ctx.api).values()), "every mate holds")
+    ctx.run("_-AsmOptions _Highlight #e8590c _Enter")
+    yield 2
+
+
+@SUITE.case("19 after a block is redefined, a mate finds its face again or shows Broken")
+def redefine_block(ctx):
+    doc = ctx.doc
+    # A cube of its own, with one mate on its top face and one on its +x face.
+    cube = m.add_solid(doc, G.Box(G.Plane.WorldXY, G.Interval(500, 520), G.Interval(0, 20), G.Interval(0, 20)).ToBrep(), "Cube solid")
+    made = str(ctx.api.MakeComponent(cube, "Cube"))
+    h.ok(len(made) > 0, "MakeComponent failed: %s" % ctx.api.LastMessage)
+    top = add_mate(ctx, "Parallel", "Base:1", "face:40,40,10", "Cube:1", "face:510,10,20", 0.0, "Aligned")
+    side = add_mate(ctx, "Parallel", "Base:1", "face:80,40,5", "Cube:1", "face:520,10,10", 0.0, "Aligned")
+    h.equal(m.statuses(ctx.api)[top], "Solved", "the top mate before")
+    h.equal(m.statuses(ctx.api)[side], "Solved", "the side mate before")
+    old_object = [item for item in m.model(ctx.api)["mates"] if item["name"] == top][0]["b"]["object"]
+
+    # The same cube with its +x face leaning: the top is still there, the upright side is not.
+    corners = [G.Point3d(500, 0, 0), G.Point3d(520, 0, 0), G.Point3d(520, 20, 0), G.Point3d(500, 20, 0),
+               G.Point3d(500, 0, 20), G.Point3d(512, 0, 20), G.Point3d(512, 20, 20), G.Point3d(500, 20, 20)]
+    leaning = G.Brep.CreateFromBox(corners)
+    definition = m.find(doc, made).InstanceDefinition
+    h.ok(bool(doc.InstanceDefinitions.ModifyGeometry(definition.Index, [leaning])), "the block was redefined")
+    yield 3
+
+    after = m.statuses(ctx.api)
+    h.equal(after[top], "Solved", "the mate on the face that survived")
+    h.equal(after[side], "Broken", "the mate on the face that is gone")
+    new_object = [item for item in m.model(ctx.api)["mates"] if item["name"] == top][0]["b"]["object"]
+    h.ok(new_object != old_object, "the surviving mate is bound to the new geometry")
+    h.ok(all(after[name] == "Solved" for name in after if name not in (top, side)), "the demo's mates are untouched")
+
+    ctx.api.DeleteMate(top)
+    ctx.api.DeleteMate(side)
+    doc.Objects.Delete(System.Guid(made), True)
+    yield 2
+    h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
+
+
+def look_from(ctx, camera, target):
+    viewport = ctx.doc.Views.ActiveView.ActiveViewport
+    viewport.SetCameraLocations(G.Point3d(*target), G.Point3d(*camera))
+    ctx.doc.Views.Redraw()
+    return viewport
+
+
+def under(ctx, viewport, world, kind="Auto"):
+    """What the picker finds under the screen position of a point of the world."""
+    picker = h.not_none(h.plugin_type(ctx, "AssemblyMode.Core.Runtime.ReferencePicker"), "the picker type")
+    screen = viewport.WorldToClient(G.Point3d(*world))
+    arguments = System.Array[System.Object]([ctx.doc, viewport, int(round(screen.X)), int(round(screen.Y)), kind])
+    return str(picker.GetMethod("Describe").Invoke(None, arguments)).split("|")
+
+
+@SUITE.case("the picker's own hit test finds the face, the edge and the vertex under the cursor")
+def hit_test(ctx):
+    yield 2
+    viewport = look_from(ctx, (150, -120, 200), (30, 25, 15))
+    yield 3
+
+    # Block:1 stands on (5..35, 10..40, 10..30); Pin:1's head covers its top around (20, 25).
+    face = under(ctx, viewport, (10, 15, 30))
+    h.equal(face[0:2] + face[3:4], ["Block:1", "Face", "plane"], "the middle of the Block's top face")
+    # The top face, which the eye sees, and not the bottom face behind it.
+    h.close(float(face[5].split(",")[2]), 30.0, 0.5, "the hit is on the top of the Block")
+    edge = under(ctx, viewport, (20, 10, 30))
+    h.equal(edge[0:2] + edge[3:4], ["Block:1", "Edge", "line"], "the middle of the Block's top front edge")
+    vertex = under(ctx, viewport, (35, 10, 30))
+    h.equal(vertex[0:2] + vertex[3:4], ["Block:1", "Vertex", "point"], "the Block's top front corner")
+
+    # Restricted to faces, the same corner gives a face of the Block.
+    as_face = under(ctx, viewport, (35, 10, 30), "Face")
+    h.equal(as_face[0:2], ["Block:1", "Face"], "the corner, faces only")
+    # The pin's head is nearer the eye than the Block's top below it.
+    head = under(ctx, viewport, (20, 25, 34))
+    h.equal(head[0:2] + head[3:4], ["Pin:1", "Face", "plane"], "the top of the pin's head")
+    rim = under(ctx, viewport, (20, 17, 34), "Edge")
+    h.equal(rim[0:2] + rim[3:4], ["Pin:1", "Edge", "circle"], "the rim of the pin's head")
+    # A corner on the far side is hidden by the Block itself.
+    hidden = under(ctx, viewport, (5, 40, 10), "Vertex")
+    h.equal(hidden, [""], "a vertex behind the part is not picked")
+    nothing = under(ctx, viewport, (400, 400, 0))
+    h.equal(nothing, [""], "empty space")
+
+
+@SUITE.case("AsmDrag turns a pin that can only spin, and leaves a grounded part alone")
+def drag_command(ctx):
+    doc = ctx.doc
+    yield 2
+    look_from(ctx, (20, 25, 600), (20, 25, 0))
+    yield 3
+    before = m.matrix(doc, S["Pin:1"])
+
+    # Grab the rim of the pin's head on its +x side and pull it round to its +y side.
+    dragged = ctx.run("_-AsmDrag 28,25,32 20,33,32")
+    yield 3
+    h.equal(dragged["result"], "Success", "AsmDrag: %s" % dragged["printed"])
+    near(m.translation(doc, S["Pin:1"]), (20, 25, 0), POSE, "the pin stays in its hole")
+    near(m.axis(doc, S["Pin:1"], 2), (0, 0, 1), POSE, "and upright")
+    turned = m.to_world(doc, S["Pin:1"], *local_of(before, (28, 25, 32)))
+    near((turned.X, turned.Y, turned.Z), (20, 33, 32), 1e-3, "the grabbed point went to where it was pulled")
+    h.ok(all(status == "Solved" for status in m.statuses(ctx.api).values()), "every mate holds")
+
+    ctx.run("_Undo")
+    yield 4
+    near(m.matrix(doc, S["Pin:1"]), before, 1e-9, "one undo puts the pin back")
+
+    grounded = ctx.run("_-AsmDrag 40,40,10 60,40,10")
+    yield 2
+    h.equal(grounded["result"], "Failure", "a grounded component cannot be dragged")
+    h.contains(grounded["printed"], "grounded", "and the command says so")
+    near(m.translation(doc, S["Base:1"]), (0, 0, 0), 0.0, "the Base did not move")
+
+
+def local_of(matrix_before, world):
+    """A point of the world in a component's own coordinates, for a rigid placement given as sixteen numbers."""
+    r = matrix_before
+    d = (world[0] - r[3], world[1] - r[7], world[2] - r[11])
+    return (r[0] * d[0] + r[4] * d[1] + r[8] * d[2],
+            r[1] * d[0] + r[5] * d[1] + r[9] * d[2],
+            r[2] * d[0] + r[6] * d[1] + r[10] * d[2])
+
+
+@SUITE.case("a drag that is not dropped changes nothing in the model")
+def drag_without_drop(ctx):
+    doc = ctx.doc
+    service = h.not_none(h.plugin_type(ctx, "AssemblyMode.Core.Runtime.AssemblyService"), "the service type")
+    before = dict((name, m.matrix(doc, S[name])) for name in S)
+
+    begin = System.Array[System.Object]([doc, System.Guid(S["Pin:1"]), G.Point3d(28, 25, 32), None])
+    session = h.not_none(service.GetMethod("BeginDrag").Invoke(None, begin), "the drag session: %s" % begin[3])
+    drag_to = [method for method in service.GetMethods() if method.Name == "DragTo" and len(method.GetParameters()) == 4][0]
+    step = System.Array[System.Object]([doc, session, G.Point3d(20, 33, 32), True])
+    h.ok(bool(drag_to.Invoke(None, step)), "the step solved")
+    moves = session.GetType().GetMethod("Moves").Invoke(session, None)
+    h.equal(int(moves.Count), 1, "the drag has moved one component so far")
+    now = session.GetType().GetMethod("GrabNow").Invoke(session, None)
+    near((now.X, now.Y, now.Z), (20, 33, 32), 1e-3, "the grabbed point follows the cursor")
+
+    # Letting go without a click: the session is dropped and the model is as it was.
+    for name in S:
+        near(m.matrix(doc, S[name]), before[name], 0.0, name + " in the model")
+
+
+@SUITE.case("every other mate command completes from typed points")
+def all_mate_commands(ctx):
+    doc = ctx.doc
+    first, first_name = spare_block(ctx, (200, 0, 0))
+    second, second_name = spare_block(ctx, (260, 0, 0))
+    h.ok(bool(ctx.api.Ground(first, True)), "the first spare block is grounded")
+    yield 2
+    count = len(m.model(ctx.api)["mates"])
+
+    def on_second(x, y, z):
+        return point_text(m.to_world(doc, second, x, y, z))
+
+    def run(macro, expected_type):
+        outcome = ctx.run(macro)
+        h.equal(outcome["result"], "Success", "%s: %s" % (macro, outcome["printed"]))
+        stored = m.model(ctx.api)["mates"]
+        h.equal(len(stored), count + 1, macro + " added one mate")
+        name = stored[-1]["name"]
+        h.equal(stored[-1]["type"], expected_type, macro + " made this type")
+        h.equal(m.mate(ctx.api, name)["status"], "Solved", name + " holds")
+        return name
+
+    # The first block's +x face is the plane x = 230; the second block's -x face starts opposite it.
+    name = run("_-AsmAngle 230,15,10 %s 30" % on_second(0, 15, 10), "Angle")
+    left = m.axis(doc, second, 0)
+    h.close(-left[0], 0.8660254037844386, 1e-6, "the two normals are 30 degrees apart")
+    h.ok(bool(ctx.api.DeleteMate(name)), "deleted " + name)
+    yield 2
+
+    name = run("_-AsmPerpendicular 230,15,10 " + on_second(0, 15, 10), "Perpendicular")
+    h.close(m.axis(doc, second, 0)[0], 0.0, 1e-6, "the two normals are square to each other")
+    ctx.api.DeleteMate(name)
+    yield 2
+
+    # The point is on the seam of the hole, which is an edge; Kind=Face takes the wall.
+    name = run("_-AsmTangent _Kind=_Face 230,15,10 " + on_second(20.1, 15, 10), "Tangent")
+    ctx.api.DeleteMate(name)
+    yield 2
+
+    name = run("_-AsmInsert _Kind=_Edge 215,20.1,20 %s 0" % on_second(15, 20.1, 20), "Insert")
+    h.equal(m.component(ctx.api, second_name)["status"], "1 free", "an inserted part can still spin")
+    ctx.api.DeleteMate(name)
+    yield 2
+
+    name = run("_-AsmMate 230,15,10 " + on_second(0, 15, 10), "Coincident")
+    ctx.api.DeleteMate(name)
+    yield 2
+    name = run("_-AsmMate _Type=_Parallel 230,15,10 " + on_second(0, 15, 10), "Parallel")
+    ctx.api.DeleteMate(name)
+    yield 2
+
+    name = run("_-AsmLock 230,15,10 " + on_second(15, 15, 20), "Lock")
+    h.equal(m.component(ctx.api, second_name)["status"], "Fixed by mates", "a locked part has no freedom left")
+    before = m.matrix(doc, second)
+    m.move(doc, first, G.Transform.Translation(0, 0, 30))
+    h.ok(bool(ctx.api.Settle()), "Settle solved the assembly")
+    after = m.matrix(doc, second)
+    near([after[3] - before[3], after[7] - before[7], after[11] - before[11]], [0, 0, 30], POSE, "the locked block rose with the first")
+    near(after[0:3] + after[4:7] + after[8:11], before[0:3] + before[4:7] + before[8:11], POSE, "and kept its turn")
+    ctx.api.DeleteMate(name)
+
+    doc.Objects.Delete(System.Guid(first), True)
+    doc.Objects.Delete(System.Guid(second), True)
+    yield 2
+    h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
+    h.equal(len(m.model(ctx.api)["mates"]), count, "the mate count again")

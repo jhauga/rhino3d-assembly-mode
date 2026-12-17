@@ -20,7 +20,7 @@ namespace AssemblyMode.Core.Runtime
   internal static class AssemblyService
   {
     /// <summary>The document as the solver sees it.</summary>
-    sealed class Prepared
+    internal sealed class Prepared
     {
       public List<ComponentInfo> Components;
       public Dictionary<Guid, ComponentInfo> ById;
@@ -312,6 +312,14 @@ namespace AssemblyMode.Core.Runtime
     /// </summary>
     public static bool AddMate(RhinoDoc doc, MateType? type, GeomRef a, GeomRef b, double value, AlignChoice? align,
                                out string name, out string message)
+      => AddMate(doc, type, a, b, value, align, false, out name, out message);
+
+    /// <summary>
+    /// The same, with <paramref name="flip"/>: the mate is made the other way round. A
+    /// distance goes to the other side; any other mate takes the opposite alignment.
+    /// </summary>
+    public static bool AddMate(RhinoDoc doc, MateType? type, GeomRef a, GeomRef b, double value, AlignChoice? align, bool flip,
+                               out string name, out string message)
     {
       name = string.Empty;
       message = null;
@@ -401,6 +409,14 @@ namespace AssemblyMode.Core.Runtime
       AlignChoice choice = align ?? MateRules.DefaultAlign(shape.Form);
       Align settledAlign = MateRules.SettleAlign(shape, choice,
         shape.Swapped ? solverPoseB : solverPoseA, shape.Swapped ? solverPoseA : solverPoseB);
+
+      if (flip)
+      {
+        if (settledType == MateType.Distance || settledType == MateType.Insert)
+          value = -value;
+        else
+          settledAlign = settledAlign.Flipped();
+      }
 
       var mate = new Mate(Guid.NewGuid(), model.NextMateName(settledType), settledType,
                           boundA.WithSignature(entityA), boundB.WithSignature(entityB))
@@ -644,6 +660,239 @@ namespace AssemblyMode.Core.Runtime
     static SolveResult Run(RhinoDoc doc, Prepared prepared, IReadOnlyList<Goal> goals)
       => MateSolver.Solve(prepared.Bodies, prepared.Constraints, goals, Options(doc));
 
+    // ---- After Rhino's own tools -----------------------------------------------
+
+    /// <summary>
+    /// Solves at once for the components that Rhino's own tools moved since the last
+    /// solve. Each of them is asked to stay where the user put it, so the moved part
+    /// leads and the parts mated to it follow. A grounded component that was moved
+    /// keeps its new place: grounded means the solver will not move it, not that the
+    /// user cannot. A group that does not solve is left as it is and its mates show
+    /// Conflict. Does nothing when nothing was moved or auto-solve is off.
+    /// </summary>
+    public static SolveReport Settle(RhinoDoc doc)
+    {
+      AssemblyDoc state = AssemblyDoc.For(doc);
+      AutoSolveWatcher.Claim(doc);
+      var movedByUser = new List<Guid>(state.Dirty);
+      state.Dirty.Clear();
+
+      AssemblyModel model = state.Model;
+      if (movedByUser.Count == 0 || !model.ModeOn || !model.Settings.AutoSolve || model.IsExploded)
+        return CurrentReport(doc);
+
+      Prepared prepared = Prepare(doc, state, model);
+      var goals = new List<Goal>();
+      foreach (Guid id in movedByUser)
+      {
+        ComponentInfo component;
+        if (prepared.ById.TryGetValue(id, out component) && IsFree(component))
+          goals.Add(new PoseGoal(id, component.Pose));
+      }
+
+      SolveResult result = Run(doc, prepared, goals);
+      List<string> moved;
+      using (UndoScope.Begin(doc, "Assembly Mode solve"))
+        moved = Write(doc, state, prepared, result);
+      Finish(doc, state, prepared, result, moved, string.Empty);
+      return state.LastReport;
+    }
+
+    // ---- Dragging ---------------------------------------------------------------
+
+    /// <summary>
+    /// One drag of a component: the assembly as it was when the drag began, the point
+    /// that was grabbed, and where every component stands as the drag goes on.
+    /// Nothing in the document changes until the drag is committed.
+    /// </summary>
+    internal sealed class DragSession
+    {
+      internal Prepared Assembly;
+      public Guid Component;
+      public Vec3 LocalGrab;
+      public readonly Dictionary<Guid, Pose> Current = new Dictionary<Guid, Pose>();
+
+      /// <summary>The model's absolute tolerance.</summary>
+      public double Tolerance = 0.001;
+
+      /// <summary>False when the last step found no placement that satisfies the mates.</summary>
+      public bool Solved = true;
+
+      /// <summary>
+      /// The components the drag has moved so far, each with the transform from where
+      /// it stands in the document to where the drag has it.
+      /// </summary>
+      public List<KeyValuePair<ComponentInfo, Transform>> Moves()
+      {
+        var moves = new List<KeyValuePair<ComponentInfo, Transform>>();
+        foreach (ComponentInfo component in Assembly.Components)
+        {
+          Pose pose;
+          Transform back;
+          if (!IsFree(component) || !Current.TryGetValue(component.Id, out pose) || SamePlace(pose, component.Pose, Tolerance))
+            continue;
+          if (!component.Xform.TryGetInverse(out back))
+            continue;
+          moves.Add(new KeyValuePair<ComponentInfo, Transform>(component, PoseBridge.ToTransform(pose) * back));
+        }
+        return moves;
+      }
+
+      /// <summary>Takes the drag back to where it began.</summary>
+      public void Reset()
+      {
+        foreach (Body body in Assembly.Bodies)
+          Current[body.Id] = body.Pose;
+        Solved = true;
+      }
+
+      /// <summary>Where the grabbed point is now, in the world.</summary>
+      public Point3d GrabNow()
+      {
+        Pose pose;
+        return Current.TryGetValue(Component, out pose) ? PoseBridge.ToPoint(pose.Apply(LocalGrab)) : Point3d.Unset;
+      }
+    }
+
+    /// <summary>
+    /// Begins a drag of a component by a point of the world on it. Returns null, with
+    /// the reason, for a component that cannot be dragged.
+    /// </summary>
+    public static DragSession BeginDrag(RhinoDoc doc, Guid componentId, Point3d grabWorld, out string message)
+    {
+      message = null;
+      AssemblyDoc state = AssemblyDoc.For(doc);
+      ComponentInfo component = ComponentTable.Find(doc, componentId);
+      if (component == null)
+      {
+        message = "That object is not a component.";
+        return null;
+      }
+      if (!component.Rigid)
+      {
+        message = component.Name + " is scaled or mirrored and cannot be dragged.";
+        return null;
+      }
+      if (component.Grounded)
+      {
+        message = component.Name + " is grounded and cannot be dragged. Free it with AsmGround first.";
+        return null;
+      }
+      if (state.Model.IsExploded)
+      {
+        message = "The assembly is exploded; collapse it before dragging.";
+        return null;
+      }
+
+      var session = new DragSession
+      {
+        Assembly = Prepare(doc, state, state.Model),
+        Component = component.Id,
+        LocalGrab = component.Pose.Inverse().Apply(PoseBridge.ToVec(grabWorld)),
+        Tolerance = doc.ModelAbsoluteTolerance,
+      };
+      foreach (Body body in session.Assembly.Bodies)
+        session.Current[body.Id] = body.Pose;
+      return session;
+    }
+
+    /// <summary>
+    /// One step of a drag: the grabbed point is asked to go to <paramref name="target"/>
+    /// and the assembly is solved from where the last step left it. The component
+    /// goes as far toward the target as its mates allow.
+    /// </summary>
+    public static bool DragTo(RhinoDoc doc, DragSession session, Point3d target)
+      => DragTo(doc, session, target, false);
+
+    /// <summary>
+    /// The same; with <paramref name="thorough"/> the step is solved all the way, as
+    /// the last step of a drag is, and as a drag given by two typed points has to be.
+    /// </summary>
+    public static bool DragTo(RhinoDoc doc, DragSession session, Point3d target, bool thorough)
+    {
+      if (session == null)
+        return false;
+
+      var bodies = new List<Body>();
+      foreach (Body body in session.Assembly.Bodies)
+        bodies.Add(new Body(body.Id, session.Current[body.Id], body.Fixed));
+
+      SolveOptions options = Options(doc);
+      // Every mouse move starts where the last one ended, so a few steps are enough.
+      if (!thorough)
+        options.MaxGoalIterations = 12;
+      var goals = new Goal[] { new PointGoal(session.Component, session.LocalGrab, PoseBridge.ToVec(target)) };
+      SolveResult result = MateSolver.Solve(bodies, session.Assembly.Constraints, goals, options);
+
+      BodyResult dragged = result.Body(session.Component);
+      session.Solved = dragged != null && (dragged.Group < 0 || result.Groups[dragged.Group].Status == SolveStatus.Solved);
+      foreach (BodyResult body in result.Bodies)
+      {
+        if (body.Group >= 0 && result.Groups[body.Group].Status == SolveStatus.Solved)
+          session.Current[body.Id] = body.Pose;
+      }
+      return session.Solved;
+    }
+
+    /// <summary>Ends a drag by moving the components to where the drag has them, in one undo step.</summary>
+    public static bool EndDrag(RhinoDoc doc, DragSession session, out string message)
+    {
+      message = null;
+      if (session == null)
+        return false;
+
+      AssemblyDoc state = AssemblyDoc.For(doc);
+      List<string> moved;
+      using (UndoScope.Begin(doc, "Assembly Mode drag"))
+        moved = WriteTargets(doc, state, session.Assembly, session.Current);
+
+      state.Dirty.Clear();
+      SolveReport report = Check(doc);
+      report.Moved.AddRange(moved);
+      message = moved.Count == 0 ? "Nothing moved." : string.Join(", ", moved) + (moved.Count == 1 ? " moved." : " moved.");
+      report.Message = message;
+      state.RaiseChanged();
+      if (moved.Count > 0)
+        doc.Views.Redraw();
+      return moved.Count > 0;
+    }
+
+    // ---- Settings ---------------------------------------------------------------
+
+    /// <summary>
+    /// Sets whether the mates are solved again after Rhino's own tools move a
+    /// component, and the colour of the entity under the cursor while picking. A null
+    /// leaves a setting as it is. The colour is #rrggbb.
+    /// </summary>
+    public static bool SetOptions(RhinoDoc doc, bool? autoSolve, string highlight, out string message)
+    {
+      AssemblyDoc state = AssemblyDoc.For(doc);
+      string colour = null;
+      if (!string.IsNullOrWhiteSpace(highlight))
+      {
+        int r, g, b;
+        if (!ModelSettings.TryParseColor(highlight, out r, out g, out b))
+        {
+          message = "The highlight colour is written as #rrggbb, such as #e8590c.";
+          return false;
+        }
+        colour = ModelSettings.FormatColor(r, g, b);
+      }
+
+      using (UndoScope.Begin(doc, "Assembly Mode options"))
+      {
+        UndoBridge.Record(doc, state);
+        if (autoSolve.HasValue)
+          state.Model.Settings.AutoSolve = autoSolve.Value;
+        if (colour != null)
+          state.Model.Settings.Highlight = colour;
+      }
+      state.RaiseChanged();
+      message = "Solve after moves is " + (state.Model.Settings.AutoSolve ? "on" : "off")
+              + "; the highlight colour is " + state.Model.Settings.Highlight + ".";
+      return true;
+    }
+
     // ---- From the document to the solver ----------------------------------------
 
     static Pose SolverPose(ComponentInfo component)
@@ -741,6 +990,14 @@ namespace AssemblyMode.Core.Runtime
 
     static bool IsFree(ComponentInfo component) => component != null && component.Rigid && !component.Grounded;
 
+    /// <summary>
+    /// True when two placements differ by less than the solver can tell apart: a ten
+    /// thousandth of the model's tolerance, and a billionth of a radian. A solve that
+    /// passes through goals brings a part that its mates hold back to where it was,
+    /// give or take that much; that is not a move, and it is not written as one.
+    /// </summary>
+    static bool SamePlace(Pose a, Pose b, double absoluteTolerance) => a.EpsilonEquals(b, 1e-4 * absoluteTolerance, 1e-9);
+
     static bool HasOtherMate(Prepared prepared, int index, Guid component)
     {
       for (int i = 0; i < prepared.Constraints.Count; i++)
@@ -772,24 +1029,35 @@ namespace AssemblyMode.Core.Runtime
     /// </summary>
     static List<string> Write(RhinoDoc doc, AssemblyDoc state, Prepared prepared, SolveResult result)
     {
+      var targets = new Dictionary<Guid, Pose>();
+      foreach (ComponentInfo component in prepared.Components)
+      {
+        BodyResult body = result.Body(component.Id);
+        if (body != null && body.Group >= 0 && result.Groups[body.Group].Status == SolveStatus.Solved)
+          targets[component.Id] = body.Pose;
+      }
+      return WriteTargets(doc, state, prepared, targets);
+    }
+
+    /// <summary>Moves each free component that has a target to it, and returns the names of those that moved.</summary>
+    static List<string> WriteTargets(RhinoDoc doc, AssemblyDoc state, Prepared prepared, Dictionary<Guid, Pose> targets)
+    {
       var moved = new List<string>();
       state.Writing = true;
       try
       {
         foreach (ComponentInfo component in prepared.Components)
         {
-          if (!IsFree(component))
+          Pose target;
+          if (!IsFree(component) || !targets.TryGetValue(component.Id, out target))
             continue;
-          BodyResult body = result.Body(component.Id);
-          if (body == null || body.Group < 0 || result.Groups[body.Group].Status != SolveStatus.Solved)
-            continue;
-          if (body.Pose.Equals(component.Pose))
+          if (SamePlace(target, component.Pose, doc.ModelAbsoluteTolerance))
             continue;
 
           Transform back;
           if (!component.Xform.TryGetInverse(out back))
             continue;
-          Transform delta = PoseBridge.ToTransform(body.Pose) * back;
+          Transform delta = PoseBridge.ToTransform(target) * back;
           if (doc.Objects.Transform(component.Id, delta, true) != Guid.Empty)
             moved.Add(component.Name);
         }

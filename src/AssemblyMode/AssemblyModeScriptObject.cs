@@ -233,6 +233,20 @@ namespace AssemblyMode
     }
 
     /// <summary>
+    /// Solves at once for the components that Rhino's own tools moved, instead of
+    /// waiting for Rhino to be idle. Returns true when every mate then holds.
+    /// </summary>
+    public bool Settle()
+    {
+      RhinoDoc doc = Doc;
+      if (doc == null)
+        return Fail("There is no document.");
+      SolveReport report = AssemblyService.Settle(doc);
+      _lastMessage = report.Status;
+      return report.Solved;
+    }
+
+    /// <summary>
     /// The state of the assembly as JSON: status, iterations, maxResidual,
     /// milliseconds, freedom, mates (name, type, status, residual, a, b, value,
     /// align), components (name, id, definition, grounded, rigid, freedom, status),

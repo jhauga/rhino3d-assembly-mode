@@ -312,6 +312,52 @@ namespace AssemblyMode.Core.Tests
       TestHelp.Near(25.0, point.Y, PoseTolerance);
     }
 
+    [Theory]
+    [InlineData(12)]
+    [InlineData(100)]
+    public void Case09_AGoalTurnsAPinAQuarterTurnInItsHole(int rounds)
+    {
+      // A pin inserted in a held block can only spin. Its rim is grabbed on the +x
+      // side and pulled round to the +y side: a quarter turn, in one solve.
+      var block = new Body(A, At(5, 10, 10), true);
+      var insert = new Constraint("Insert1", MateForm.Insert, A, Entity.Circle(new Vec3(15, 15, 20), Z, 5.1),
+                                  B, Entity.Circle(new Vec3(0, 0, 30), -Z, 5.0), 0.0, -1.0);
+      var bodies = new[] { block, Free(B, At(20, 25, 0)) };
+      var goal = new PointGoal(B, new Vec3(8, 0, 32), new Vec3(20, 33, 32));
+      var options = new SolveOptions { MaxGoalIterations = rounds, ComputeFreedom = false };
+
+      SolveResult result = MateSolver.Solve(bodies, new[] { insert }, new Goal[] { goal }, options);
+
+      AssertSolved(result);
+      Pose pose = result.PoseOf(B);
+      TestHelp.Near(new Vec3(20, 33, 32), pose.Apply(new Vec3(8, 0, 32)), PoseTolerance);
+      TestHelp.Near(new Vec3(20, 25, 0), pose.Translation, PoseTolerance);
+      TestHelp.Near(new Vec3(0, 1, 0), pose.Rotate(X), PoseTolerance);
+    }
+
+    [Fact]
+    public void Case09_APartHeldByItsMatesIsNotCarriedAlong()
+    {
+      // Block B is held by three mates; pin C spins in it. Pulling the pin leaves the block where it is.
+      var mates = new[]
+      {
+        FaceOnFace(),
+        HoleOnHole(),
+        new Constraint("Parallel1", MateForm.ParallelDirections, A, Entity.Plane(Vec3.Zero, -X), B, Entity.Plane(Vec3.Zero, -X), 0.0, 1.0),
+        new Constraint("Insert1", MateForm.Insert, B, Entity.Circle(new Vec3(15, 15, 20), Z, 5.1),
+                       C, Entity.Circle(new Vec3(0, 0, 30), -Z, 5.0), 0.0, -1.0),
+      };
+      Pose seat = At(5, 10, 10);
+      var bodies = new[] { Fixed(A), Free(B, seat), Free(C, At(20, 25, 0)) };
+      var goal = new PointGoal(C, new Vec3(8, 0, 32), new Vec3(20, 33, 32));
+
+      SolveResult result = MateSolver.Solve(bodies, mates, new Goal[] { goal });
+
+      AssertSolved(result);
+      TestHelp.Near(new Vec3(20, 33, 32), result.PoseOf(C).Apply(new Vec3(8, 0, 32)), PoseTolerance);
+      Assert.True(result.PoseOf(B).EpsilonEquals(seat, 1e-7, 1e-9), "the block moved: " + result.PoseOf(B));
+    }
+
     // ---- Case 10 ----------------------------------------------------------------
 
     [Fact]

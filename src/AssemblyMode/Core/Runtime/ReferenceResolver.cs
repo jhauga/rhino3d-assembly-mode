@@ -256,15 +256,29 @@ namespace AssemblyMode.Core.Runtime
           int count = EntityExtractor.Count(flat, kind);
           for (int index = 0; index < count; index++)
           {
+            double distance = double.MaxValue;
             Point3d nearest;
-            if (!Nearest(flat, kind, index, own, out nearest))
-              continue;
-            nearest.Transform(flat.ToComponent);
-            double distance = nearest.DistanceTo(local);
-            if (distance > best)
-              continue;
+            if (Nearest(flat, kind, index, own, out nearest))
+            {
+              nearest.Transform(flat.ToComponent);
+              distance = nearest.DistanceTo(local);
+            }
 
-            Entity entity = EntityExtractor.Extract(flat, kind, index, tolerance);
+            Entity entity = null;
+            if (distance > best)
+            {
+              // A hole is known by its center line as often as by its wall, and a rim
+              // by its center: a point there stands for the round thing around it.
+              if (!NearMiddle(flat, kind, index, own, reach))
+                continue;
+              entity = EntityExtractor.Extract(flat, kind, index, tolerance);
+              distance = MiddleDistance(entity, local);
+              if (distance > best)
+                continue;
+            }
+
+            if (entity == null)
+              entity = EntityExtractor.Extract(flat, kind, index, tolerance);
             if (entity == null)
             {
               sawFreeform = true;
@@ -292,6 +306,87 @@ namespace AssemblyMode.Core.Runtime
              + worldPoint.Y.ToString("R", CultureInfo.InvariantCulture) + ","
              + worldPoint.Z.ToString("R", CultureInfo.InvariantCulture) + ".";
       return false;
+    }
+
+    /// <summary>
+    /// The nearest entity to a point of the world among every component but one, as a
+    /// typed point in a macro picks it. A vertex in reach beats an edge and an edge a
+    /// face, whichever components they are on; of two components with the same kind
+    /// of entity there, the one first by name is taken, so a point on two faces that
+    /// touch picks one of them first and, with that component skipped, the other next.
+    /// </summary>
+    public static bool FromPointAny(RhinoDoc doc, AssemblyDoc state, Point3d worldPoint, PickKind pick, Guid skipComponent,
+                                    out GeomRef reference, out ComponentInfo owner, out string reason)
+    {
+      reference = null;
+      owner = null;
+      reason = null;
+      List<ComponentInfo> components = ComponentTable.List(doc);
+      var passes = pick == PickKind.Auto
+        ? new[] { PickKind.Vertex, PickKind.Edge, PickKind.Face }
+        : new[] { pick };
+
+      string firstReason = null;
+      foreach (PickKind pass in passes)
+      {
+        foreach (ComponentInfo component in components)
+        {
+          if (component.Id == skipComponent)
+            continue;
+          string why;
+          if (FromPoint(doc, state, component, worldPoint, pass, out reference, out why))
+          {
+            owner = component;
+            return true;
+          }
+          if (firstReason == null && why != null && why.Contains("freeform"))
+            firstReason = why;
+        }
+      }
+
+      reason = firstReason ?? "No component has geometry that can be mated at "
+             + worldPoint.X.ToString("R", CultureInfo.InvariantCulture) + ","
+             + worldPoint.Y.ToString("R", CultureInfo.InvariantCulture) + ","
+             + worldPoint.Z.ToString("R", CultureInfo.InvariantCulture) + ".";
+      return false;
+    }
+
+    /// <summary>
+    /// True when a point lies inside the box around a round face or a round edge,
+    /// which is where its axis or its center is.
+    /// </summary>
+    static bool NearMiddle(FlatObject flat, RefKind kind, int index, Point3d own, double reach)
+    {
+      if (flat.Brep == null || kind == RefKind.Vertex)
+        return false;
+      BoundingBox box = kind == RefKind.Face
+        ? flat.Brep.Faces[index].GetBoundingBox(true)
+        : flat.Brep.Edges[index].GetBoundingBox(true);
+      if (!box.IsValid)
+        return false;
+      box.Inflate(reach);
+      return box.Contains(own);
+    }
+
+    /// <summary>
+    /// How far a point is from the middle of a round entity: the axis of a cylinder,
+    /// the center of a sphere or of a circle. Out of reach for anything else.
+    /// </summary>
+    static double MiddleDistance(Entity entity, Point3d local)
+    {
+      if (entity == null)
+        return double.MaxValue;
+      Math.Vec3 point = PoseBridge.ToVec(local);
+      switch (entity.Type)
+      {
+        case EntityType.Cylinder:
+          return Math.Vec3.Perp(point - entity.Origin, entity.Direction).Length;
+        case EntityType.Sphere:
+        case EntityType.Circle:
+          return Math.Vec3.Distance(point, entity.Origin);
+        default:
+          return double.MaxValue;
+      }
     }
 
     /// <summary>The point of one face, edge or vertex nearest to a point, both in the object's own coordinates.</summary>
