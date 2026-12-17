@@ -261,14 +261,19 @@ namespace AssemblyMode.Core.Math
         throw new ArgumentException("The matrix must be square.", nameof(symmetric));
 
       int n = symmetric.Rows;
-      var a = new Matrix(n, n);
+      // Plain arrays: the inner loops below run n cubed times a sweep.
+      var a = new double[n * n];
+      var v = new double[n * n];
       for (int i = 0; i < n; i++)
+      {
+        v[i * n + i] = 1.0;
         for (int j = i; j < n; j++)
         {
-          a[i, j] = symmetric[i, j];
-          a[j, i] = symmetric[i, j];
+          double value = symmetric[i, j];
+          a[i * n + j] = value;
+          a[j * n + i] = value;
         }
-      Matrix v = Identity(n);
+      }
 
       for (int sweep = 0; sweep < maxSweeps; sweep++)
       {
@@ -276,11 +281,12 @@ namespace AssemblyMode.Core.Math
         double all = 0.0;
         for (int i = 0; i < n; i++)
         {
-          all += a[i, i] * a[i, i];
+          all += a[i * n + i] * a[i * n + i];
           for (int j = i + 1; j < n; j++)
           {
-            off += a[i, j] * a[i, j];
-            all += 2.0 * a[i, j] * a[i, j];
+            double value = a[i * n + j];
+            off += value * value;
+            all += 2.0 * value * value;
           }
         }
         if (off == 0.0 || off <= 1e-30 * all)
@@ -288,42 +294,45 @@ namespace AssemblyMode.Core.Math
 
         for (int p = 0; p < n - 1; p++)
         {
+          int rowP = p * n;
           for (int q = p + 1; q < n; q++)
           {
-            double apq = a[p, q];
+            int rowQ = q * n;
+            double apq = a[rowP + q];
             if (apq == 0.0)
               continue;
 
-            double theta = (a[q, q] - a[p, p]) / (2.0 * apq);
+            double theta = (a[rowQ + q] - a[rowP + p]) / (2.0 * apq);
             double t = theta >= 0.0
               ? 1.0 / (theta + System.Math.Sqrt(theta * theta + 1.0))
               : -1.0 / (-theta + System.Math.Sqrt(theta * theta + 1.0));
             double c = 1.0 / System.Math.Sqrt(t * t + 1.0);
             double s = t * c;
 
-            a[p, p] -= t * apq;
-            a[q, q] += t * apq;
-            a[p, q] = 0.0;
-            a[q, p] = 0.0;
+            a[rowP + p] -= t * apq;
+            a[rowQ + q] += t * apq;
+            a[rowP + q] = 0.0;
+            a[rowQ + p] = 0.0;
 
             for (int k = 0; k < n; k++)
             {
+              int rowK = k * n;
               if (k != p && k != q)
               {
-                double akp = a[k, p];
-                double akq = a[k, q];
+                double akp = a[rowK + p];
+                double akq = a[rowK + q];
                 double newKp = c * akp - s * akq;
                 double newKq = s * akp + c * akq;
-                a[k, p] = newKp;
-                a[p, k] = newKp;
-                a[k, q] = newKq;
-                a[q, k] = newKq;
+                a[rowK + p] = newKp;
+                a[rowP + k] = newKp;
+                a[rowK + q] = newKq;
+                a[rowQ + k] = newKq;
               }
 
-              double vkp = v[k, p];
-              double vkq = v[k, q];
-              v[k, p] = c * vkp - s * vkq;
-              v[k, q] = s * vkp + c * vkq;
+              double vkp = v[rowK + p];
+              double vkq = v[rowK + q];
+              v[rowK + p] = c * vkp - s * vkq;
+              v[rowK + q] = s * vkp + c * vkq;
             }
           }
         }
@@ -335,7 +344,7 @@ namespace AssemblyMode.Core.Math
         order[i] = i;
       var diagonal = new double[n];
       for (int i = 0; i < n; i++)
-        diagonal[i] = a[i, i];
+        diagonal[i] = a[i * n + i];
       Array.Sort(order, (x, y) =>
       {
         int byValue = diagonal[y].CompareTo(diagonal[x]);
@@ -348,7 +357,7 @@ namespace AssemblyMode.Core.Math
       {
         values[i] = diagonal[order[i]];
         for (int k = 0; k < n; k++)
-          vectors[k, i] = v[k, order[i]];
+          vectors[k, i] = v[k * n + order[i]];
       }
     }
   }
