@@ -3,12 +3,13 @@
     Runs the Assembly Mode test suites.
 
 .DESCRIPTION
-    Two suites, in the order they should fail in:
+    Three suites, in the order they should fail in:
 
-      unit    xUnit over the plain C# under src/AssemblyMode/Core, no Rhino needed
-      smoke   the plugin loads at startup, registers, and its panel opens
+      unit        xUnit over the plain C# under src/AssemblyMode/Core, no Rhino needed
+      smoke       the plugin loads at startup, registers, and its panel opens
+      regression  the demo assembly end to end: components, mates, undo, save and reopen
 
-    The unit suite runs with dotnet test. The smoke suite runs inside Rhino,
+    The unit suite runs with dotnet test. The other two run inside Rhino,
     which opens a copy of a template and runs tests/rhino/run_in_rhino.py. That
     script writes tests/artifacts/rhino-report-<runtime>.json. Rhino's own exit
     code says nothing about the results, so this script reads that report.
@@ -21,8 +22,8 @@
     id. Any other Rhino that is open is never touched.
 
 .PARAMETER Suite
-    all (default), unit, rhino or smoke. "rhino" means every suite that runs
-    inside Rhino. Comma separated values are accepted, for example "unit,smoke".
+    all (default), unit, rhino, smoke or regression. "rhino" means every suite
+    that runs inside Rhino. Comma separated values are accepted, for example "unit,smoke".
 
 .PARAMETER Runtime
     both (default), net8, net10 or default (whatever Rhino is set to).
@@ -59,7 +60,7 @@ $unitProject = Join-Path $testsDir "AssemblyMode.Core.Tests\AssemblyMode.Core.Te
 $binDir = Join-Path $root "src\AssemblyMode\bin\Release\net8.0"
 
 # The suites that run inside Rhino, in the order they run.
-$rhinoSuiteNames = @("smoke")
+$rhinoSuiteNames = @("smoke", "regression")
 
 $requested = @()
 foreach ($name in $Suite.Split(",")) { $requested += $name.Trim().ToLower() }

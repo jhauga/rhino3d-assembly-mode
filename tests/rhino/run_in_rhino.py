@@ -33,6 +33,7 @@ import scriptcontext
 # Suite name -> the modules that hold its cases, in the order they run.
 SUITE_MODULES = [
     ("smoke", ["asm_smoke"]),
+    ("regression", ["asm_regression"]),
 ]
 
 

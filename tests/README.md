@@ -1,11 +1,12 @@
 # Tests
 
-Two suites, in the order they should fail in:
+Three suites, in the order they should fail in:
 
 | Suite | Runs in | Covers |
 | --- | --- | --- |
 | `unit` | `dotnet test`, no Rhino needed | the plain C# under `src/AssemblyMode/Core` that never references RhinoCommon |
 | `smoke` | Rhino 8 | the plugin loads at startup from the build output, its commands are registered and belong to it alone, the scripting object answers, the panel opens and closes, the version is the same everywhere it is written |
+| `regression` | Rhino 8 | a small demo assembly end to end: components, mates and the placements they solve to, a refused mate, editing, suppressing, deleting and undoing, nested blocks, save and reopen, and each command in its scripted form |
 
 ## Running them
 
@@ -14,12 +15,12 @@ From the repository folder:
 ```shell
 powershell -File tests\run-tests.ps1
 powershell -File tests\run-tests.ps1 -Suite unit
-powershell -File tests\run-tests.ps1 -Suite smoke -Runtime net8 -SkipBuild
+powershell -File tests\run-tests.ps1 -Suite regression -Runtime net8 -SkipBuild
 ```
 
 | Parameter | Values |
 | --- | --- |
-| `-Suite` | `all` (default), `unit`, `rhino` (every suite that runs inside Rhino), `smoke`; comma separated values work |
+| `-Suite` | `all` (default), `unit`, `rhino` (every suite that runs inside Rhino), `smoke`, `regression`; comma separated values work |
 | `-Runtime` | `both` (default), `net8`, `net10`, `default` (whatever Rhino is set to) |
 | `-SkipBuild` | skips the Release build before the in-Rhino suites |
 | `-Template` | the `.3dm` to start from; Rhino opens a copy of it |
@@ -122,6 +123,8 @@ is an error in the report, not a suite that is skipped.
 | `rhino/run_in_rhino.py` | the entry script Rhino runs |
 | `rhino/asm_harness.py` | the timer-driven runner, the assertions, the guards for the saved settings, the panel and the window, and captures of the panel (drawn offscreen, so nothing that covers Rhino can appear in them) |
 | `rhino/asm_smoke.py` | the smoke suite |
+| `rhino/asm_regression.py` | the regression suite; its cases run in order on one document and build on each other |
+| `rhino/asm_model.py` | the three demo parts (a base, a block and a pin) and the helpers the suites share |
 | `artifacts/` | reports, logs, models and captures of the last run (not committed) |
 
 The in-Rhino scripts run under IronPython 2.7, so they stay ASCII.

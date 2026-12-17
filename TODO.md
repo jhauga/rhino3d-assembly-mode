@@ -4,11 +4,11 @@
 
 - [ ] Open the Assembly Mode panel and turn the mode on and off
   - From: Components
-- [ ] Make a component from selected objects
+- [x] Make a component from selected objects
   - From: Components
-- [ ] Place a part file as a component
+- [x] Place a part file as a component
   - From: Components
-- [ ] Ground and unground a component
+- [x] Ground and unground a component
   - From: Components
 - [ ] Show components and mates in the panel tree
   - From: Components
@@ -21,14 +21,14 @@ Next version: minor.
 
 Next version: minor.
 
-- [ ] Solve mates with the built-in solver
+- [x] Solve mates with the built-in solver
 - [ ] Add coincident, concentric and distance mates
 - [ ] Add angle, parallel, perpendicular and tangent mates
 - [ ] Add insert and lock mates
 - [ ] Edit, flip, suppress and delete a mate
 - [ ] Drag a component within the motion its mates leave free
 - [ ] Keep mates solved after Rhino's own move and rotate
-- [ ] Save the assembly in the model file and undo every change
+- [x] Save the assembly in the model file and undo every change
 
 ## Tools
 
