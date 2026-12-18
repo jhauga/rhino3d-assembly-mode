@@ -99,6 +99,34 @@ def flat(rows, depth=0, compact=False):
     return result
 
 
+def floating_panel(ctx, width, height):
+    """
+    A second panel on the active document in a window of its own, of a size the
+    case chooses. Returns the window, the panel and a function that closes both.
+    """
+    import Eto.Forms as EF
+    import Eto.Drawing as ED
+    cls = h.not_none(h.plugin_type(ctx, h.PANEL_TYPE), "the panel's type")
+    serial = System.UInt32(int(ctx.doc.RuntimeSerialNumber))
+    panel = System.Activator.CreateInstance(cls, System.Array[System.Object]([serial]))
+    form = EF.Form()
+    form.Title = "Assembly Mode"
+    form.ShowActivated = False
+    form.ShowInTaskbar = False
+    form.ClientSize = ED.Size(width, height)
+    form.Content = panel
+
+    def close():
+        try:
+            panel.PanelClosing(serial, False)
+        finally:
+            form.Close()
+
+    form.Show()
+    panel.PanelShown(serial, Rhino.UI.ShowPanelReason.Show)
+    return form, panel, close
+
+
 def check_toolbar(state, what):
     """Every button lies inside the panel, no two share a place, and the rows suit the width."""
     width = state["width"]
@@ -225,6 +253,7 @@ def toolbar_and_controls(ctx):
         lines = button["tooltip"].split("\n")
         h.equal(lines[0], command, "the first line of the tooltip of " + button["id"])
         h.ok(len(lines) == 2 and len(lines[1]) > 10, "the tooltip of %s says what to pick" % button["id"])
+        h.equal(button["icon"], "file", "where the picture of %s comes from" % button["id"])
         reachable.add(command)
 
     control_ids = [control["id"] for control in snap["controls"]]
@@ -285,33 +314,15 @@ def wraps(ctx):
     check_toolbar(docked, "docked")
 
     icons = snap["icons"]
-    for key in ("strokeOnLight", "strokeOnDark", "accentOnLight", "accentOnDark"):
+    for key in ("strokeOnLight", "strokeOnDark", "accentOnLight", "accentOnDark", "fileStrokeOnLight", "fileStrokeOnDark"):
         h.ok(icons[key] >= 3.0, "the contrast %s is %.2f, below 3" % (key, icons[key]))
     ctx.log("        Rhino's dark mode: %r; the docked panel is %d wide with %d buttons in a row"
             % (icons["dark"], docked["width"], docked["toolbar"]["columns"]))
 
     # A second panel on the same document, in a window of its own that is 220 wide.
-    import Eto.Forms as EF
     import Eto.Drawing as ED
-    cls = h.not_none(h.plugin_type(ctx, h.PANEL_TYPE), "the panel's type")
-    serial = System.UInt32(int(ctx.doc.RuntimeSerialNumber))
-    narrow = System.Activator.CreateInstance(cls, System.Array[System.Object]([serial]))
-    form = EF.Form()
-    form.Title = "Assembly Mode"
-    form.ShowActivated = False
-    form.ShowInTaskbar = False
-    form.ClientSize = ED.Size(220, 640)
-    form.Content = narrow
-
-    def close_form():
-        try:
-            narrow.PanelClosing(serial, False)
-        finally:
-            form.Close()
-
+    form, narrow, close_form = floating_panel(ctx, 220, 640)
     try:
-        form.Show()
-        narrow.PanelShown(serial, Rhino.UI.ShowPanelReason.Show)
         yield 8
         state = shown(narrow)
         h.equal(state["width"], 220, "the narrow panel's width")
@@ -600,8 +611,11 @@ def component_menu(ctx):
     h.ok(m.exists(doc, spare), "the block itself stays in the model")
     h.ok(m.mate(ctx.api, "Distance1") is None, "its mate went with it")
     h.equal(shown(panel)["summary"], "4 components, 6 mates, OK", "the summary")
+    # The block is an ordinary block again; the later cases and pictures do without it.
+    doc.Objects.Delete(System.Guid(spare), True)
     doc.Objects.UnselectAll()
     yield 3
+    h.equal(shown(panel)["summary"], "4 components, 6 mates, OK", "deleting an ordinary block changes nothing")
 
 
 # ---- Switches and keys ------------------------------------------------------
@@ -698,6 +712,70 @@ def tool_buttons(ctx):
     h.ok(m.largest_difference(m.matrix(ctx.doc, U["Block:1"]), home) <= 1e-9, "Block:1 is back where it stood")
     h.equal(sorted(set(item["status"] for item in shown(panel)["rows"] if item["kind"] == "mate")), ["Solved"],
             "every mate row shows Solved again")
+
+
+# ---- Pictures ---------------------------------------------------------------
+
+
+@SUITE.case("pictures of the assembly, the assembly exploded, and the panel")
+def pictures(ctx):
+    doc = ctx.doc
+    doc.Objects.UnselectAll()
+    panel_of(ctx).SelectRows("")
+    yield 2
+
+    view = None
+    for candidate in doc.Views:
+        if candidate.ActiveViewport.IsPerspectiveProjection:
+            view = candidate
+            break
+    view = h.not_none(view, "a perspective view")
+    viewport = view.ActiveViewport
+    shaded = Rhino.Display.DisplayModeDescription.FindByName("Shaded")
+    if shaded is not None:
+        viewport.DisplayMode = shaded
+
+    def frame():
+        """Looks at the whole assembly from the front, a little to the right and from above."""
+        box = m.find(doc, U["Base:1"]).Geometry.GetBoundingBox(True)
+        for name in ("Block:1", "Pin:1", "Pin:2"):
+            box = G.BoundingBox.Union(box, m.find(doc, U[name]).Geometry.GetBoundingBox(True))
+        viewport.SetCameraLocations(box.Center, box.Center + G.Vector3d(150, -190, 130))
+        viewport.ZoomBoundingBox(box)
+        doc.Views.Redraw()
+
+    frame()
+    yield 3
+    h.not_none(h.capture_view(ctx, view, "ui-demo-assembled-%s.png" % ctx.runtime, "the demo assembly"),
+               "the picture of the assembly")
+
+    h.ok(bool(ctx.api.Explode(2.0)), "Explode: %s" % ctx.api.LastMessage)
+    frame()
+    yield 3
+    h.not_none(h.capture_view(ctx, view, "ui-demo-exploded-%s.png" % ctx.runtime,
+                              "the demo assembly exploded by a factor of 2"), "the picture of the exploded assembly")
+    h.ok(bool(ctx.api.Collapse()), "Collapse: %s" % ctx.api.LastMessage)
+    frame()
+    yield 3
+
+    # The panel 300 wide, with a mate in the editor.
+    form, wide, close_form = floating_panel(ctx, 300, 700)
+    try:
+        yield 8
+        h.equal(int(wide.SelectRows("mate:Insert1")), 1, "a mate row is selected")
+        yield 6
+        state = shown(wide)
+        h.equal((state["width"], state["editor"]["mate"]), (300, "Insert1"), "the panel for the picture")
+        check_toolbar(state, "at 300 pixels")
+        h.not_none(h.capture_control(ctx, wide, "ui-docs-panel-%s.png" % ctx.runtime,
+                                     "the panel on the demo assembly, 300 pixels wide, with a mate in the editor"),
+                   "the picture of the panel")
+        wide.SelectRows("")
+        yield 2
+    finally:
+        close_form()
+    yield 3
+    doc.Objects.UnselectAll()
 
 
 # ---- Documents --------------------------------------------------------------

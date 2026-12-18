@@ -1022,6 +1022,9 @@ def interference(ctx):
     h.equal(outcome["result"], "Success", "AsmInterference: %s" % outcome["printed"])
     h.contains(outcome["printed"], "Block:1 and Block:2 overlap by 1500 cubic %s." % unit, "what AsmInterference printed")
     h.contains(outcome["printed"], "1 pair interferes.", "what AsmInterference printed")
+    for line in outcome["printed"].splitlines():
+        if line.strip() and not line.startswith("Command:"):
+            ctx.log("        | " + line.rstrip())
     h.equal(on_layer(doc, "Assembly Mode::Interference"), [], "typed, the command adds nothing to the model")
 
     # Mark adds the overlap as a solid on a layer of its own; Clear deletes it again.
@@ -1185,3 +1188,116 @@ def bill_of_materials(ctx):
     yield 2
     h.equal(missing["result"], "Failure", "a folder that does not exist fails")
     h.contains(missing["printed"], "was not written", "and the command says so")
+
+
+# ---- The documentation's own examples ---------------------------------------
+
+
+def docs_page(ctx, name):
+    return h.read_text(os.path.join(ctx.root, "docs", name)).replace("\r\n", "\n")
+
+
+def fenced(text, language, after):
+    """The lines of the first fenced block of a language that follows a given line of the page."""
+    lines = text.split("\n")
+    if after not in lines:
+        return None
+    inside = False
+    block = []
+    for line in lines[lines.index(after) + 1:]:
+        if not inside:
+            inside = line.strip() == "```" + language
+            continue
+        if line.strip() == "```":
+            return block
+        block.append(line)
+    return None
+
+
+def quick_start_parts(doc):
+    """The three solids of the quick start, standing where its table puts them. Returns their ids by name."""
+    tolerance_value = doc.ModelAbsoluteTolerance
+    block = m.block_solid(tolerance_value)
+    block.Translate(100, 0, 0)
+    pin = m.pin_solid(tolerance_value)
+    pin.Translate(160, 15, 0)
+    return {"Base": m.add_solid(doc, m.base_solid(tolerance_value), "Base"),
+            "Block": m.add_solid(doc, block, "Block"),
+            "Pin": m.add_solid(doc, pin, "Pin")}
+
+
+def box_of(doc, object_id):
+    box = m.find(doc, object_id).Geometry.GetBoundingBox(True)
+    return [box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z]
+
+
+def check_quick_start(ctx):
+    """The assembly both pages end with: where each part stands, and what holds it."""
+    doc = ctx.doc
+    report = m.report(ctx.api)
+    h.equal([(item["name"], item["status"]) for item in report["components"]],
+            [("Base:1", "Grounded"), ("Block:1", "Fixed by mates"), ("Pin:1", "1 free"), ("Pin:2", "1 free")],
+            "the components")
+    h.equal(sorted(m.statuses(ctx.api).items()),
+            [(name, "Solved") for name in ("Coincident1", "Coincident2", "Concentric1", "Concentric2", "Insert1", "Parallel1")],
+            "the mates")
+    ids = dict((item["name"], item["id"]) for item in report["components"])
+    near(box_of(doc, ids["Base:1"]), [0, 0, 0, 80, 50, 10], POSE, "where the Base stands")
+    near(box_of(doc, ids["Block:1"]), [5, 10, 10, 35, 40, 30], POSE, "where the Block stands")
+    near(box_of(doc, ids["Pin:1"]), [12, 17, 0, 28, 33, 34], POSE, "where the first pin stands")
+    near(box_of(doc, ids["Pin:2"]), [52, 17, -20, 68, 33, 14], POSE, "where the second pin stands")
+
+
+@SUITE.case("the quick start's macros, run as the page gives them, build its assembly")
+def quick_start_macros(ctx):
+    macros = h.not_none(fenced(docs_page(ctx, "quick-start.md"), "text", "## The same steps as macros"),
+                        "the macros of the quick start page")
+    macros = [line.strip() for line in macros if line.strip()]
+    h.ok(len(macros) >= 9 and all(line.startswith("_") for line in macros), "the page lists macros: %r" % macros)
+
+    ctx.doc.Modified = False
+    ctx.run("_-New _None")
+    yield 3
+    doc = ctx.doc
+    solids = quick_start_parts(doc)
+    yield 2
+
+    for macro in macros:
+        words = macro.split()
+        if words[0] == "_-AsmMakeComponent" and len(words) == 2 and words[1] in solids:
+            # The page says: select the part, then run its line.
+            doc.Objects.UnselectAll()
+            doc.Objects.Select(System.Guid(solids[words[1]]))
+        outcome = ctx.run(macro)
+        yield 3
+        h.equal(outcome["result"], "Success", "%s: %s" % (macro, outcome["printed"]))
+        h.ok(not bool(Rhino.Commands.Command.InCommand()), "%s left no command waiting" % macro)
+
+    check_quick_start(ctx)
+    ctx.doc.Modified = False
+
+
+@SUITE.case("the scripting page's example, run as it is, builds the same assembly and prints what the page says")
+def scripting_example(ctx):
+    page = docs_page(ctx, "scripting.md")
+    code = h.not_none(fenced(page, "python", "## A complete example"), "the example of the scripting page")
+    expected = h.not_none(fenced(page, "text", "It prints:"), "what the page says the example prints")
+
+    ctx.doc.Modified = False
+    ctx.run("_-New _None")
+    yield 3
+
+    import StringIO
+    import sys
+    printed = StringIO.StringIO()
+    keep = sys.stdout
+    sys.stdout = printed
+    try:
+        exec("\n".join(code) + "\n", {"__name__": "__main__"})
+    finally:
+        sys.stdout = keep
+    yield 3
+
+    h.equal([line for line in printed.getvalue().splitlines() if line.strip()], expected, "what the example printed")
+    check_quick_start(ctx)
+    ctx.doc.Modified = False

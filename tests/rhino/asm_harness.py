@@ -585,6 +585,29 @@ def close_own_dialogs():
 # ---- Captures ---------------------------------------------------------------
 
 
+def capture_view(context, view, file_name, description, width=960, height=600):
+    """
+    Renders a viewport to a PNG in tests/artifacts, at a size of its own and without
+    the grid or the axes. Nothing but the model is in the picture: no title, no
+    window, no path. Best effort: logs and returns None when the view cannot be drawn.
+    """
+    try:
+        clr.AddReference("System.Drawing")
+        import System.Drawing
+        bitmap = view.CaptureToBitmap(System.Drawing.Size(width, height), False, False, False)
+        if bitmap is None:
+            raise RuntimeError("the view gave no picture")
+        try:
+            bitmap.Save(context.artifact_path(file_name), System.Drawing.Imaging.ImageFormat.Png)
+        finally:
+            bitmap.Dispose()
+        context.artifact(file_name, description)
+        return file_name
+    except Exception:
+        context.log("        capture skipped: " + traceback.format_exc().strip().splitlines()[-1])
+        return None
+
+
 def capture_control(context, control, file_name, description):
     """
     Renders an Eto control's own content to a PNG in tests/artifacts. The control

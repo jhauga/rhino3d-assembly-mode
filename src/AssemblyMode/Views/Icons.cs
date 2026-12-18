@@ -10,13 +10,21 @@ namespace AssemblyMode.Views
   /// The panel's pictures: one per toolbar button and one per kind of tree row.
   ///
   /// A toolbar button's picture is read from the plug-in's resources,
-  /// Resources/Icons/&lt;Command&gt;-24.png and -48.png. A command with no picture there
-  /// gets a drawn tile with a short label, so a new command is never left with an
-  /// empty button. The tree's pictures are always drawn.
+  /// Resources/Icons/&lt;Command&gt;-24.png and -48.png, which are exported from
+  /// assets/icons/&lt;Command&gt;.svg. A command with no picture there gets a drawn
+  /// tile with a short label, so a new command is never left with an empty button.
+  /// The tree's pictures are always drawn.
   ///
-  /// Everything drawn here uses two colours, a slate for shapes and one warm accent,
-  /// and the slate changes with Rhino's light or dark mode so that each keeps at
-  /// least 3 to 1 contrast on the panel's background.
+  /// The pictures share one grid and two colours. An icon is drawn on a 24 unit
+  /// square with strokes 2 units wide, round ends and corners of radius 2, in a
+  /// slate for the shapes and one warm accent for what the command acts on. The
+  /// files are used on a light and on a dark panel alike, so their slate is a middle
+  /// tone that keeps 3 to 1 contrast on both. What is drawn here instead takes a
+  /// dark slate on a light panel and a light slate on a dark one.
+  ///
+  /// To export an icon after changing its SVG:
+  ///   rsvg-convert -w 24 -h 24 assets/icons/AsmSolve.svg -o src/AssemblyMode/Resources/Icons/AsmSolve-24.png
+  ///   rsvg-convert -w 48 -h 48 assets/icons/AsmSolve.svg -o src/AssemblyMode/Resources/Icons/AsmSolve-48.png
   /// </summary>
   internal static class Icons
   {
@@ -53,6 +61,16 @@ namespace AssemblyMode.Views
 
     /// <summary>The one warm colour, for what a mate joins. It holds on both backgrounds.</summary>
     public static Color Accent(bool dark) => Color.FromArgb(0xe8, 0x59, 0x0c);
+
+    /// <summary>The slate of the icon files: a middle tone that holds on a light and on a dark panel.</summary>
+    public static readonly Color FileStroke = Color.FromArgb(0x5b, 0x7d, 0xa3);
+
+    /// <summary>True when the plug-in carries a picture file for the command.</summary>
+    public static bool HasFile(string command)
+    {
+      using (Stream stream = typeof(Icons).Assembly.GetManifestResourceStream(ResourcePrefix + command + "-24.png"))
+        return stream != null;
+    }
 
     /// <summary>The picture of a toolbar button, or null when it could not be made.</summary>
     public static Image Command(string command, string label, bool dark)
@@ -135,8 +153,14 @@ namespace AssemblyMode.Views
     {
       using (Stream stream = typeof(Icons).Assembly.GetManifestResourceStream(ResourcePrefix + file))
       {
-        if (stream != null)
-          frames.Add(new IconFrame(scale, new Bitmap(stream)));
+        if (stream == null)
+          return;
+        // The picture may be read only when it is first drawn, so it gets bytes of
+        // its own that outlive the resource stream.
+        var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        bytes.Position = 0;
+        frames.Add(new IconFrame(scale, new Bitmap(bytes)));
       }
     }
 

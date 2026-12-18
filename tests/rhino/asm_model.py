@@ -58,10 +58,16 @@ def pin_solid(tolerance):
     return result[0]
 
 
-def add_solid(doc, brep, name):
-    """Adds a solid to the document under a name and returns its id as text."""
+def add_solid(doc, brep, name, colour=None):
+    """
+    Adds a solid to the document under a name and returns its id as text. A colour,
+    given as (red, green, blue), is the object's own and stays with it in a block.
+    """
     attributes = Rhino.DocObjects.ObjectAttributes()
     attributes.Name = name
+    if colour is not None:
+        attributes.ObjectColor = System.Drawing.Color.FromArgb(colour[0], colour[1], colour[2])
+        attributes.ColorSource = Rhino.DocObjects.ObjectColorSource.ColorFromObject
     return str(doc.Objects.AddBrep(brep, attributes))
 
 
@@ -168,6 +174,11 @@ def model(api):
 
 # ---- The demo assembly ------------------------------------------------------
 
+# The parts' colours in pictures: two slates for the solids and a warm one for the pins.
+BASE_COLOUR = (91, 125, 163)
+BLOCK_COLOUR = (169, 193, 220)
+PIN_COLOUR = (232, 89, 12)
+
 
 def _made(api, value, what):
     text = str(value)
@@ -185,9 +196,9 @@ def build_demo(api, doc):
     """
     tolerance = doc.ModelAbsoluteTolerance
     ids = {}
-    ids["Base:1"] = _made(api, api.MakeComponent(add_solid(doc, base_solid(tolerance), "Base solid"), "Base"), "Base")
-    ids["Block:1"] = _made(api, api.MakeComponent(add_solid(doc, block_solid(tolerance), "Block solid"), "Block"), "Block")
-    ids["Pin:1"] = _made(api, api.MakeComponent(add_solid(doc, pin_solid(tolerance), "Pin solid"), "Pin"), "Pin")
+    ids["Base:1"] = _made(api, api.MakeComponent(add_solid(doc, base_solid(tolerance), "Base solid", BASE_COLOUR), "Base"), "Base")
+    ids["Block:1"] = _made(api, api.MakeComponent(add_solid(doc, block_solid(tolerance), "Block solid", BLOCK_COLOUR), "Block"), "Block")
+    ids["Pin:1"] = _made(api, api.MakeComponent(add_solid(doc, pin_solid(tolerance), "Pin solid", PIN_COLOUR), "Pin"), "Pin")
     definition = find(doc, ids["Pin:1"]).InstanceDefinition
     loose = str(doc.Objects.AddInstanceObject(definition.Index, G.Transform.Translation(150, 0, 0)))
     ids["Pin:2"] = _made(api, api.MakeComponent(loose, ""), "the second pin")

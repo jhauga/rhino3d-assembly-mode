@@ -19,8 +19,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that run inside Rhino, the launcher `tests/run-tests.ps1` for all four,
   and a workflow that builds the plugin and runs the unit tests.
 - Components: `AsmMakeComponent` turns selected objects into a block and a
-  component in place, or marks selected block instances as components; the
-  first component of a model is grounded. `AsmGround` grounds or frees a
+  component in place, asking for the block's name, or marks selected block
+  instances as components; the first component of a model is grounded. `AsmGround` grounds or frees a
   component, and `AsmRemove` takes one out of the assembly.
 - `AsmPlace` adds a part file as a component at picked points, as a block
   that is embedded in the model and linked to the file.
@@ -79,3 +79,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The panel's Tools group has a button for each of the four, and the
   scripting object has `Dof`, `Interference`, `Bom`, `Explode` and
   `Collapse`.
+- An icon for each of the panel's 20 buttons, drawn on one grid in two
+  colours that stay readable on a light and on a dark panel.
+- Documentation pages: installation, a quick start that builds a small
+  assembly step by step, components, mates, every command with its options
+  and its form in a macro, the tools, scripting, how the solver works, and
+  the limitations of this version, with pictures of the assembly and of the
+  panel.
+- Tests that run the quick start's macros and the scripting page's example
+  as the pages give them, and checks that every command is documented and
+  every link between pages leads somewhere.

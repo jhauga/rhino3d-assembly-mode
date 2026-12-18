@@ -752,6 +752,7 @@ namespace AssemblyMode.Views
             writer.WriteString("command", tool.Command);
             writer.WriteString("tooltip", tool.ToolTip);
             writer.WriteString("macro", tool.Macro);
+            writer.WriteString("icon", Icons.HasFile(tool.Command) ? "file" : "drawn");
             writer.WriteEndObject();
           }
           writer.WriteEndArray();
@@ -772,6 +773,9 @@ namespace AssemblyMode.Views
           writer.WriteNumber("strokeOnDark", Icons.Contrast(Icons.Stroke(true), Icons.DarkPanel));
           writer.WriteNumber("accentOnLight", Icons.Contrast(Icons.Accent(false), Icons.LightPanel));
           writer.WriteNumber("accentOnDark", Icons.Contrast(Icons.Accent(true), Icons.DarkPanel));
+          writer.WriteString("fileStroke", Icons.Hex(Icons.FileStroke));
+          writer.WriteNumber("fileStrokeOnLight", Icons.Contrast(Icons.FileStroke, Icons.LightPanel));
+          writer.WriteNumber("fileStrokeOnDark", Icons.Contrast(Icons.FileStroke, Icons.DarkPanel));
           writer.WriteEndObject();
 
           writer.WriteString("lastMacro", PanelMacro.Last);

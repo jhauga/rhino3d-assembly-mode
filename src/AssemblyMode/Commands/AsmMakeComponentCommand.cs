@@ -12,8 +12,9 @@ namespace AssemblyMode.Commands
   /// <summary>
   /// Turns the selected objects into a component in place. Loose objects become one
   /// new block and nothing moves; selected block instances are marked as components
-  /// as they are. The first component of a model is grounded. With a dash the name
-  /// is asked for after the objects: <c>_-AsmMakeComponent _SelID id _Enter Bracket</c>.
+  /// as they are. The first component of a model is grounded. The new block's name
+  /// is asked for after the objects; Enter takes the object's own name, or Part.
+  /// With the objects selected: <c>_-AsmMakeComponent Bracket</c>.
   /// </summary>
   public class AsmMakeComponentCommand : AsmCommand
   {
@@ -53,10 +54,17 @@ namespace AssemblyMode.Commands
       }
 
       var ids = new List<Guid>();
+      bool loose = false;
       for (int i = 0; i < go.ObjectCount; i++)
+      {
         ids.Add(go.Object(i).ObjectId);
+        if (!(go.Object(i).Object() is InstanceObject))
+          loose = true;
+      }
 
-      if (mode == RunMode.Scripted)
+      // A new block needs a name. Block instances keep the block they have, so typed,
+      // the command asks only when there are loose objects and no name was given yet.
+      if (mode == RunMode.Scripted || (loose && name.Length == 0))
       {
         Result asked = AskName(ref name);
         if (asked != Result.Success)
