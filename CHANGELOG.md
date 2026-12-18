@@ -64,3 +64,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   undoes on its own and can be typed or scripted just the same.
 - The scripting object's `PanelSnapshot` reports what the panel shows as
   JSON.
+- `AsmDof` prints how each component can still move: grounded, fixed by
+  its mates, or the number of free movements left.
+- `AsmInterference` reports the components that share space and the volume
+  they share, among the selected components or all of them. Faces that only
+  touch are listed as touching, not as interference. With `Mark=Yes` the
+  overlaps are added to the model on the layer
+  `Assembly Mode::Interference`, and `Clear` deletes them.
+- `AsmExplode` spreads the components apart from the assembly's center by
+  a factor, and brings them back. Where each component stood is saved with
+  the model; while the assembly is exploded the mates are paused.
+- `AsmBom` lists the parts and how many there are of each, on the command
+  line, to the clipboard as tab separated text, or to a CSV file.
+- The panel's Tools group has a button for each of the four, and the
+  scripting object has `Dof`, `Interference`, `Bom`, `Explode` and
+  `Collapse`.

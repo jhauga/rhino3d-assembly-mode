@@ -160,6 +160,44 @@ namespace AssemblyMode.Core.Runtime
       }
     }
 
+    /// <summary>
+    /// The freedom alone, as JSON: total, and components with name, id, grounded,
+    /// rigid, freedom and status.
+    /// </summary>
+    public string FreedomJson(bool exploded)
+    {
+      using (var stream = new MemoryStream())
+      {
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+          writer.WriteStartObject();
+          if (Freedom.HasValue)
+            writer.WriteNumber("total", Freedom.Value);
+          else
+            writer.WriteNull("total");
+          writer.WriteBoolean("exploded", exploded);
+          writer.WriteStartArray("components");
+          foreach (ComponentReport component in Components)
+          {
+            writer.WriteStartObject();
+            writer.WriteString("name", component.Name);
+            writer.WriteString("id", component.Id.ToString("D"));
+            writer.WriteBoolean("grounded", component.Grounded);
+            writer.WriteBoolean("rigid", component.Rigid);
+            if (component.Freedom.HasValue)
+              writer.WriteNumber("freedom", component.Freedom.Value);
+            else
+              writer.WriteNull("freedom");
+            writer.WriteString("status", component.Status);
+            writer.WriteEndObject();
+          }
+          writer.WriteEndArray();
+          writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+      }
+    }
+
     static double Finite(double value) => double.IsNaN(value) || double.IsInfinity(value) ? 0.0 : value;
   }
 }

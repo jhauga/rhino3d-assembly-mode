@@ -659,6 +659,47 @@ def delete_key(ctx):
     yield 3
 
 
+# ---- Tools ------------------------------------------------------------------
+
+
+@SUITE.case("the four tool buttons run their commands")
+def tool_buttons(ctx):
+    panel = panel_of(ctx)
+    ctx.doc.Objects.UnselectAll()
+    yield 2
+
+    printing = [("tool-freedom", "_AsmDof", "Freedom: 4 components, 2 free movements in all."),
+                ("tool-interference", "_AsmInterference", "No components interfere."),
+                ("tool-bom", "_AsmBom", "Bill of materials: 3 parts, 4 components.")]
+    for control, macro, words in printing:
+        Rhino.RhinoApp.ClearCommandHistoryWindow()
+        before = snapshot(ctx)["macroCount"]
+        press(panel, control)
+        yield h.until(lambda: words in h.history(), 15, "%s to print its report" % macro)
+        after = snapshot(ctx)
+        h.equal((after["lastMacro"], after["macroCount"]), (macro, before + 1), "the macro %s ran" % control)
+        h.ok(idle(), "%s left no command waiting" % macro)
+
+    # Explode turns round: one press spreads the components, the next brings them back.
+    home = m.matrix(ctx.doc, U["Block:1"])
+    press(panel, "tool-explode")
+    yield h.until(lambda: bool(ctx.api.IsExploded), 15, "the assembly to explode")
+    yield h.until(lambda: shown(panel)["summary"] == "4 components, 6 mates, exploded", 10,
+                  "the summary to say the assembly is exploded")
+    state = shown(panel)
+    h.equal(sorted(set(item["status"] for item in state["rows"] if item["kind"] == "mate")), ["Paused"],
+            "every mate row shows Paused")
+    h.ok(m.largest_difference(m.matrix(ctx.doc, U["Block:1"]), home) > 1.0, "Block:1 moved away")
+    h.equal(snapshot(ctx)["lastMacro"], "_AsmExplode", "the macro the button ran")
+
+    press(panel, "tool-explode")
+    yield h.until(lambda: not bool(ctx.api.IsExploded), 15, "the assembly to collapse")
+    yield h.until(lambda: shown(panel)["summary"] == "4 components, 6 mates, OK", 10, "the summary to say OK again")
+    h.ok(m.largest_difference(m.matrix(ctx.doc, U["Block:1"]), home) <= 1e-9, "Block:1 is back where it stood")
+    h.equal(sorted(set(item["status"] for item in shown(panel)["rows"] if item["kind"] == "mate")), ["Solved"],
+            "every mate row shows Solved again")
+
+
 # ---- Documents --------------------------------------------------------------
 
 

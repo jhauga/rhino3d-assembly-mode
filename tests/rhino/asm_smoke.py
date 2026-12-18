@@ -19,7 +19,7 @@ SUITE = h.Suite("smoke", "the plugin loads and registers")
 COMMANDS = ["AssemblyMode", "AsmMakeComponent", "AsmPlace", "AsmRemove", "AsmGround", "AsmSolve",
             "AsmMate", "AsmCoincident", "AsmConcentric", "AsmDistance", "AsmAngle", "AsmParallel",
             "AsmPerpendicular", "AsmTangent", "AsmInsert", "AsmLock", "AsmEditMate", "AsmSuppress",
-            "AsmDeleteMate", "AsmDrag", "AsmOptions"]
+            "AsmDeleteMate", "AsmDrag", "AsmOptions", "AsmDof", "AsmInterference", "AsmExplode", "AsmBom"]
 
 CSPROJ_VERSION_RE = re.compile(r"<Version>([^<]+)</Version>")
 MANIFEST_VERSION_RE = re.compile(r"^version:\s*(\S+)\s*$", re.MULTILINE)

@@ -4,9 +4,9 @@ Four suites, in the order they should fail in:
 
 | Suite | Runs in | Covers |
 | --- | --- | --- |
-| `unit` | `dotnet test`, no Rhino needed | the plain C# under `src/AssemblyMode/Core` that never references RhinoCommon |
+| `unit` | `dotnet test`, no Rhino needed | the plain C# under `src/AssemblyMode/Core` that never references RhinoCommon: the math, the model and its stored form, the solver, and the planners behind explode and the bill of materials |
 | `smoke` | Rhino 8 | the plugin loads at startup from the build output, its commands are registered and belong to it alone, the scripting object answers, the panel opens and closes, the version is the same everywhere it is written |
-| `regression` | Rhino 8 | a small demo assembly end to end: components, mates and the placements they solve to, a refused mate, editing, suppressing, deleting and undoing, nested blocks, save and reopen, and each command in its scripted form |
+| `regression` | Rhino 8 | a small demo assembly end to end: components, mates and the placements they solve to, a refused mate, editing, suppressing, deleting and undoing, nested blocks, save and reopen, each command in its scripted form, and the tools: freedom, interference, explode and collapse, and the bill of materials |
 | `ui` | Rhino 8 | the panel on the demo assembly: its rows and statuses are the report's, every button and menu entry runs the command it names, the selection goes both ways between the tree and the viewport, the editor changes a mate, and the panel follows undo, a new model and a reopened one |
 
 ## Running them

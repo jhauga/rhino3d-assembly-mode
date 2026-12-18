@@ -34,10 +34,10 @@ Next version: minor.
 
 Next version: minor.
 
-- [ ] Report each component's remaining freedom
-- [ ] Check interference between components
-- [ ] Explode and collapse the assembly
-- [ ] List a bill of materials
+- [x] Report each component's remaining freedom
+- [x] Check interference between components
+- [x] Explode and collapse the assembly
+- [x] List a bill of materials
 
 ## Later
 

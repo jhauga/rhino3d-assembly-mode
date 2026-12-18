@@ -22,7 +22,8 @@ namespace AssemblyMode.Views
   ///   Components  [Mk][Pl][Gr][Dr]           toolbar: three named groups whose
   ///   Mates       [Mt][Co][Cc][Di][An]       rows wrap to the panel's width
   ///               [Pa][Pe][Ta][In][Lk]
-  ///   Tools       [So][Op]
+  ///   Tools       [So][Fr][If][Ex][Bm]
+  ///               [Op]
   ///
   ///   Name                     Status        tree: components, each with its own
   ///   v Components (4)                       mates, then every mate

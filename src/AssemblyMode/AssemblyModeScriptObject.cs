@@ -262,6 +262,78 @@ namespace AssemblyMode
       }
     }
 
+    // ---- Tools --------------------------------------------------------------------
+
+    /// <summary>
+    /// How each component can still move, as JSON: total (the free movements of the
+    /// whole assembly), exploded, and components with name, id, grounded, rigid,
+    /// freedom and status. While the assembly is exploded its mates are paused, so
+    /// every free component counts all six of its movements.
+    /// </summary>
+    public string Dof()
+    {
+      RhinoDoc doc = Doc;
+      if (doc == null)
+        return "{}";
+      SolveReport report = AssemblyService.Check(doc);
+      return report.FreedomJson(AssemblyDoc.For(doc).Model.IsExploded);
+    }
+
+    /// <summary>
+    /// The components that share space, as JSON: components, checked (the pairs
+    /// close enough to compare), skipped (objects that are not closed solids), pairs
+    /// (a, b, idA, idB, volume) and touching (a, b, idA, idB: surfaces that meet with
+    /// no overlap measured). Every component is compared; nothing is added to the model.
+    /// </summary>
+    public string Interference()
+    {
+      RhinoDoc doc = Doc;
+      if (doc == null)
+        return "{}";
+      return Core.Runtime.Interference.Check(doc, AssemblyDoc.For(doc), null).ToJson();
+    }
+
+    /// <summary>
+    /// The bill of materials as JSON: total (the number of components), and lines
+    /// with item, part, quantity, description and source.
+    /// </summary>
+    public string Bom()
+    {
+      RhinoDoc doc = Doc;
+      return doc == null ? "{}" : Core.Tools.BomBuilder.ToJson(AssemblyService.Bom(doc));
+    }
+
+    /// <summary>
+    /// Spreads the components apart by a factor above 1; 2 doubles every component's
+    /// distance from the assembly's center. The mates are paused until Collapse.
+    /// </summary>
+    public bool Explode(double factor)
+    {
+      RhinoDoc doc = Doc;
+      if (doc == null)
+        return Fail("There is no document.");
+      AssemblyService.SetMode(doc, true);
+      string message;
+      bool ok = AssemblyService.Explode(doc, factor, out message);
+      _lastMessage = message ?? string.Empty;
+      return ok;
+    }
+
+    /// <summary>Brings an exploded assembly back together and solves its mates.</summary>
+    public bool Collapse()
+    {
+      RhinoDoc doc = Doc;
+      if (doc == null)
+        return Fail("There is no document.");
+      string message;
+      bool ok = AssemblyService.Collapse(doc, out message);
+      _lastMessage = message ?? string.Empty;
+      return ok;
+    }
+
+    /// <summary>True while the assembly is exploded.</summary>
+    public bool IsExploded => Doc != null && AssemblyDoc.For(Doc).Model.IsExploded;
+
     /// <summary>
     /// The panel as JSON, whether it is open or not: modeOn, summary, status,
     /// autoSolve, version, tree (the rows as the panel lists them, each with id,

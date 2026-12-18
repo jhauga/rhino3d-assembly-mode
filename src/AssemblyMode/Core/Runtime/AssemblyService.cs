@@ -5,6 +5,7 @@ using System.Linq;
 using AssemblyMode.Core.Math;
 using AssemblyMode.Core.Model;
 using AssemblyMode.Core.Solver;
+using AssemblyMode.Core.Tools;
 using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
@@ -857,6 +858,155 @@ namespace AssemblyMode.Core.Runtime
       if (moved.Count > 0)
         doc.Views.Redraw();
       return moved.Count > 0;
+    }
+
+    // ---- Explode and collapse ---------------------------------------------------
+
+    /// <summary>
+    /// Spreads the components apart: each free one moves straight away from the
+    /// assembly's center, by its distance from it times the factor less one. Where
+    /// each stood is kept in the model, and saved with it, for the collapse. While
+    /// the assembly is exploded no mate is solved and every mate shows Paused.
+    /// Exploding an exploded assembly starts again from where the components stood.
+    /// </summary>
+    public static bool Explode(RhinoDoc doc, double factor, out string message)
+    {
+      AssemblyDoc state = AssemblyDoc.For(doc);
+      if (double.IsNaN(factor) || double.IsInfinity(factor) || factor <= 1.0)
+      {
+        message = "The explode factor is a number above 1, such as 2.";
+        return false;
+      }
+
+      int moved = 0;
+      using (UndoScope.Begin(doc, "Assembly Mode explode"))
+      {
+        UndoBridge.Record(doc, state);
+        if (state.Model.IsExploded)
+          PutBack(doc, state);
+
+        List<ComponentInfo> components = ComponentTable.List(doc);
+        var boxes = new List<ExplodeBox>();
+        foreach (ComponentInfo component in components)
+        {
+          BoundingBox box = component.Object.Geometry.GetBoundingBox(true);
+          if (box.IsValid)
+            boxes.Add(new ExplodeBox(component.Id, PoseBridge.ToVec(box.Min), PoseBridge.ToVec(box.Max), !IsFree(component)));
+        }
+
+        Dictionary<Guid, Vec3> plan = ExplodePlanner.Plan(boxes, factor);
+        if (plan.Count > 0)
+        {
+          var stood = new List<CollapsedPose>();
+          state.Writing = true;
+          try
+          {
+            foreach (ComponentInfo component in components)
+            {
+              Vec3 offset;
+              if (!plan.TryGetValue(component.Id, out offset))
+                continue;
+              stood.Add(new CollapsedPose(component.Id, component.Pose));
+              if (offset.Length <= 1e-4 * doc.ModelAbsoluteTolerance)
+                continue;
+              if (doc.Objects.Transform(component.Id, Transform.Translation(PoseBridge.ToVector(offset)), true) != Guid.Empty)
+                moved++;
+            }
+          }
+          finally
+          {
+            state.Writing = false;
+          }
+          state.Model.Exploded = new ExplodedState(factor, stood);
+        }
+      }
+
+      state.Dirty.Clear();
+      Check(doc);
+      state.RaiseChanged();
+      doc.Views.Redraw();
+
+      if (!state.Model.IsExploded)
+      {
+        message = "There is no free component to move apart.";
+        return false;
+      }
+      message = "Exploded by a factor of " + factor.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+              + ": " + Count(moved, "component") + " moved. The mates are paused until the assembly is collapsed.";
+      return true;
+    }
+
+    /// <summary>
+    /// Brings an exploded assembly back: every component returns to where it stood
+    /// before the explode, and the mates are solved again.
+    /// </summary>
+    public static bool Collapse(RhinoDoc doc, out string message)
+    {
+      AssemblyDoc state = AssemblyDoc.For(doc);
+      if (!state.Model.IsExploded)
+      {
+        message = "The assembly is not exploded.";
+        return false;
+      }
+
+      using (UndoScope.Begin(doc, "Assembly Mode collapse"))
+      {
+        UndoBridge.Record(doc, state);
+        PutBack(doc, state);
+        SolveInside(doc, state);
+      }
+      state.Dirty.Clear();
+      doc.Views.Redraw();
+
+      SolveReport report = state.LastReport;
+      message = report != null && report.Solved
+        ? "Collapsed. Every mate holds."
+        : "Collapsed. Some mates do not hold; AsmSolve lists them.";
+      return true;
+    }
+
+    /// <summary>Moves every component back to where it stood before the explode and forgets the explode.</summary>
+    static void PutBack(RhinoDoc doc, AssemblyDoc state)
+    {
+      ExplodedState exploded = state.Model.Exploded;
+      state.Model.Exploded = null;
+      if (exploded == null)
+        return;
+
+      var prepared = new Prepared { Components = ComponentTable.List(doc) };
+      var targets = new Dictionary<Guid, Pose>();
+      foreach (CollapsedPose entry in exploded.Poses)
+        targets[entry.Component] = entry.Pose;
+      WriteTargets(doc, state, prepared, targets);
+    }
+
+    static string Count(int number, string noun)
+      => number.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + noun + (number == 1 ? string.Empty : "s");
+
+    // ---- Bill of materials ------------------------------------------------------
+
+    /// <summary>
+    /// The bill of materials: one line per block that has components, with how many
+    /// there are, the block's description, and the name of the file it is linked to.
+    /// </summary>
+    public static List<BomLine> Bom(RhinoDoc doc)
+    {
+      var parts = new List<BomPart>();
+      foreach (ComponentInfo component in ComponentTable.List(doc))
+      {
+        InstanceDefinition definition = component.Definition;
+        if (definition == null)
+        {
+          parts.Add(new BomPart(component.Id.ToString("D"), component.Name));
+          continue;
+        }
+
+        string source = string.Empty;
+        if (definition.UpdateType != InstanceDefinitionUpdateType.Static && !string.IsNullOrWhiteSpace(definition.SourceArchive))
+          source = Path.GetFileName(definition.SourceArchive);
+        parts.Add(new BomPart(definition.Id.ToString("D"), definition.Name, definition.Description, source));
+      }
+      return BomBuilder.Build(parts);
     }
 
     // ---- Settings ---------------------------------------------------------------

@@ -2,8 +2,9 @@
 """
 Regression suite: the demo assembly end to end. The cases run in order on one
 document and build on each other: components, mates, a refused mate, editing,
-suppressing, deleting and undoing, saving and reopening, and the commands in
-their scripted form.
+suppressing, deleting and undoing, saving and reopening, the commands in their
+scripted form, and the tools: freedom, interference, explode and the bill of
+materials.
 
 The demo assembly, once solved:
 
@@ -16,6 +17,7 @@ The demo assembly, once solved:
              origin at (60, 25, -20); free to spin
 """
 
+import json
 import os
 
 import System
@@ -945,3 +947,241 @@ def all_mate_commands(ctx):
     yield 2
     h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
     h.equal(len(m.model(ctx.api)["mates"]), count, "the mate count again")
+
+
+# ---- Tools ------------------------------------------------------------------
+
+DEMO = ["Base:1", "Block:1", "Pin:1", "Pin:2"]
+
+
+def box_center(doc, component_id):
+    box = m.find(doc, component_id).Geometry.GetBoundingBox(True)
+    return ((box.Min.X + box.Max.X) / 2.0, (box.Min.Y + box.Max.Y) / 2.0, (box.Min.Z + box.Max.Z) / 2.0)
+
+
+def minus(a, b):
+    return tuple(p - q for p, q in zip(a, b))
+
+
+def on_layer(doc, path):
+    """The objects on a layer given by its full path; an empty list when there is no such layer."""
+    index = doc.Layers.FindByFullPath(path, -1)
+    if index < 0:
+        return []
+    found = doc.Objects.FindByLayer(doc.Layers[index])
+    return [] if found is None else list(found)
+
+
+@SUITE.case("AsmDof prints each component's remaining freedom")
+def freedom(ctx):
+    yield 2
+    listed = json.loads(str(ctx.api.Dof()))
+    h.equal([(item["name"], item["status"]) for item in listed["components"]],
+            [("Base:1", "Grounded"), ("Block:1", "Fixed by mates"), ("Pin:1", "1 free"), ("Pin:2", "1 free")],
+            "each component's freedom")
+    h.equal([item["freedom"] for item in listed["components"]], [0, 0, 1, 1], "the free movements of each")
+    h.equal((listed["total"], listed["exploded"]), (2, False), "two spins are left in the whole assembly")
+    h.equal([(item["name"], item["status"]) for item in listed["components"]],
+            [(item["name"], item["status"]) for item in m.report(ctx.api)["components"]], "the report says the same")
+
+    outcome = ctx.run("_AsmDof")
+    h.equal(outcome["result"], "Success", "AsmDof: %s" % outcome["printed"])
+    for line in ("Freedom: 4 components, 2 free movements in all.", "Base:1  Grounded", "Block:1  Fixed by mates",
+                 "Pin:1  1 free", "Pin:2  1 free"):
+        h.contains(outcome["printed"], line, "what AsmDof printed")
+
+
+@SUITE.case("15 no interference in the demo; an overlapping Block:2 gives one pair of volume 1500")
+def interference(ctx):
+    doc = ctx.doc
+    yield 2
+    clean = json.loads(str(ctx.api.Interference()))
+    h.equal(clean["components"], 4, "the components compared")
+    h.equal(clean["pairs"], [], "the assembled demo has no interference")
+    h.equal(clean["skipped"], 0, "every object of the demo is a closed solid")
+    ctx.log("        %d pairs close enough to compare; touching: %r"
+            % (clean["checked"], [(str(pair["a"]), str(pair["b"])) for pair in clean["touching"]]))
+
+    # A free Block:2 that reaches 15 by 5 into Block:1 over its whole height of 20. It
+    # stands on the Base's top without entering it, and clears both pins.
+    definition = m.find(doc, S["Block:1"]).InstanceDefinition
+    place = G.Transform.Translation(15, 25, 0) * m.xform(doc, S["Block:1"])
+    spare = str(doc.Objects.AddInstanceObject(definition.Index, place))
+    h.equal(str(ctx.api.MakeComponent(spare, "")).lower(), spare.lower(), "the overlapping block is a component")
+    h.equal(str(m.find(doc, spare).Attributes.Name), "Block:2", "its name")
+    yield 2
+
+    found = json.loads(str(ctx.api.Interference()))
+    h.equal([(pair["a"], pair["b"]) for pair in found["pairs"]], [("Block:1", "Block:2")], "the pairs that interfere")
+    h.close(found["pairs"][0]["volume"], 1500.0, 1e-3, "the volume the two blocks share")
+    h.equal(found["pairs"][0]["idB"].lower(), spare.lower(), "the pair carries the components' ids")
+    h.equal(found["components"], 5, "the components compared")
+
+    unit = str(doc.GetUnitSystemName(True, False, False, False))
+    outcome = ctx.run("_AsmInterference")
+    h.equal(outcome["result"], "Success", "AsmInterference: %s" % outcome["printed"])
+    h.contains(outcome["printed"], "Block:1 and Block:2 overlap by 1500 cubic %s." % unit, "what AsmInterference printed")
+    h.contains(outcome["printed"], "1 pair interferes.", "what AsmInterference printed")
+    h.equal(on_layer(doc, "Assembly Mode::Interference"), [], "typed, the command adds nothing to the model")
+
+    # Mark adds the overlap as a solid on a layer of its own; Clear deletes it again.
+    marked = ctx.run("_-AsmInterference _Mark=_Yes _Enter")
+    yield 2
+    h.equal(marked["result"], "Success", "AsmInterference with Mark: %s" % marked["printed"])
+    solids = on_layer(doc, "Assembly Mode::Interference")
+    h.equal(len(solids), 1, "one overlap was added")
+    h.equal(str(solids[0].Attributes.Name), "Block:1 and Block:2", "the overlap is named after its two components")
+    box = solids[0].Geometry.GetBoundingBox(True)
+    near(sorted([box.Max.X - box.Min.X, box.Max.Y - box.Min.Y, box.Max.Z - box.Min.Z]), [5, 15, 20], 1e-6,
+         "the overlap is a box of 15 by 5 by 20")
+    h.equal(len(m.report(ctx.api)["components"]), 5, "the overlap is not a component")
+
+    cleared = ctx.run("_-AsmInterference _Clear")
+    yield 2
+    h.equal(cleared["result"], "Success", "AsmInterference Clear: %s" % cleared["printed"])
+    h.equal(on_layer(doc, "Assembly Mode::Interference"), [], "Clear deleted the overlap")
+
+    # With two components selected, only those two are compared.
+    doc.Objects.UnselectAll()
+    doc.Objects.Select(System.Guid(S["Base:1"]))
+    doc.Objects.Select(System.Guid(S["Pin:2"]))
+    chosen = ctx.run("_AsmInterference")
+    h.contains(chosen["printed"], "Interference: 2 components", "the selected components are the ones compared")
+    h.contains(chosen["printed"], "No components interfere.", "the Base and its pin do not interfere")
+    doc.Objects.UnselectAll()
+
+    doc.Objects.Delete(System.Guid(spare), True)
+    yield 2
+    h.equal(len(m.report(ctx.api)["components"]), 4, "four components again")
+    h.equal(json.loads(str(ctx.api.Interference()))["pairs"], [], "and no interference again")
+
+
+@SUITE.case("16 explode moves each free component from the center and pauses the mates; collapse puts all back")
+def explode(ctx):
+    doc = ctx.doc
+    yield 2
+    home = dict((name, m.matrix(doc, S[name])) for name in DEMO)
+    centers = dict((name, box_center(doc, S[name])) for name in DEMO)
+    # The assembly's center is the middle of the grounded Base's box.
+    middle = centers["Base:1"]
+    near(minus(centers["Block:1"], middle), (-20, 0, 15), 1e-6, "Block:1's center seen from the assembly's center")
+
+    h.ok(bool(ctx.api.Explode(2.0)), "Explode: %s" % ctx.api.LastMessage)
+    h.ok(bool(ctx.api.IsExploded), "the assembly is exploded")
+    for name in DEMO:
+        moved = minus(box_center(doc, S[name]), centers[name])
+        expected = (0, 0, 0) if name == "Base:1" else minus(centers[name], middle)
+        near(moved, expected, 1e-9, "how far %s moved" % name)
+    near(minus(box_center(doc, S["Block:1"]), centers["Block:1"]), (-20, 0, 15), 1e-6, "Block:1 moved by its own offset")
+    near(m.matrix(doc, S["Base:1"]), home["Base:1"], 0.0, "the grounded Base stayed")
+
+    h.ok(all(status == "Paused" for status in m.statuses(ctx.api).values()),
+         "every mate is paused: %r" % m.statuses(ctx.api))
+    stored = m.model(ctx.api)["exploded"]
+    h.equal(stored["factor"], 2.0, "the stored factor")
+    h.equal(sorted(item["component"].lower() for item in stored["poses"]),
+            sorted(S[name].lower() for name in DEMO if name != "Base:1"), "where the three free components stood is stored")
+    h.equal(json.loads(str(ctx.api.Dof()))["exploded"], True, "the freedom report says the assembly is exploded")
+
+    # While it is exploded nothing is solved: a part that is moved stays where it is put,
+    # and no mate can be added.
+    lifted = box_center(doc, S["Pin:1"])
+    m.move(doc, S["Pin:1"], G.Transform.Translation(0, 0, 40))
+    yield 6
+    ctx.api.Settle()
+    near(minus(box_center(doc, S["Pin:1"]), lifted), (0, 0, 40), 1e-9, "a part moved while exploded is not pulled back")
+    refused = str(ctx.api.AddMate("Lock", "Base:1", "", "Pin:2", "", 0.0, ""))
+    h.equal(refused, "", "no mate is added while the assembly is exploded")
+    h.contains(str(ctx.api.LastMessage), "exploded", "the message says why")
+
+    h.ok(bool(ctx.api.Collapse()), "Collapse: %s" % ctx.api.LastMessage)
+    h.ok(not bool(ctx.api.IsExploded), "the assembly is collapsed")
+    for name in DEMO:
+        near(m.matrix(doc, S[name]), home[name], 1e-9, name + " after the collapse")
+    h.ok(all(status == "Solved" for status in m.statuses(ctx.api).values()), "every mate holds again")
+    h.ok(m.model(ctx.api)["exploded"] is None, "nothing of the explode is stored any more")
+
+    h.ok(not bool(ctx.api.Collapse()), "an assembly that is not exploded does not collapse")
+    h.ok(not bool(ctx.api.Explode(1.0)), "a factor of 1 is refused")
+    h.ok(not bool(ctx.api.IsExploded), "and nothing was exploded by it")
+
+
+@SUITE.case("AsmExplode explodes and collapses, and one undo takes an explode back")
+def explode_command(ctx):
+    doc = ctx.doc
+    yield 2
+    home = dict((name, m.matrix(doc, S[name])) for name in DEMO)
+    block = box_center(doc, S["Block:1"])
+
+    exploded = ctx.run("_-AsmExplode _State=_Explode _Factor=3 _Enter")
+    yield 3
+    h.equal(exploded["result"], "Success", "AsmExplode: %s" % exploded["printed"])
+    h.equal(m.model(ctx.api)["exploded"]["factor"], 3.0, "the stored factor")
+    near(minus(box_center(doc, S["Block:1"]), block), (-40, 0, 30), 1e-6, "a factor of 3 moves Block:1 twice its offset")
+
+    ctx.run("_Undo")
+    yield 4
+    h.ok(not bool(ctx.api.IsExploded), "undo took the explode back")
+    for name in DEMO:
+        near(m.matrix(doc, S[name]), home[name], 1e-9, name + " after the undo")
+    h.ok(all(status == "Solved" for status in m.statuses(ctx.api).values()), "every mate holds after the undo")
+
+    ctx.run("_Redo")
+    yield 4
+    h.ok(bool(ctx.api.IsExploded), "redo exploded it again")
+    near(minus(box_center(doc, S["Block:1"]), block), (-40, 0, 30), 1e-6, "Block:1 is out again")
+
+    # Typed, the command turns round whatever the state is.
+    toggled = ctx.run("_AsmExplode")
+    yield 3
+    h.equal(toggled["result"], "Success", "AsmExplode, typed: %s" % toggled["printed"])
+    h.ok(not bool(ctx.api.IsExploded), "typed on an exploded assembly, it collapses")
+    for name in DEMO:
+        near(m.matrix(doc, S[name]), home[name], 1e-9, name + " after the collapse")
+
+    nothing = ctx.run("_-AsmExplode _State=_Collapse _Enter")
+    yield 2
+    h.equal(nothing["result"], "Nothing", "collapsing a collapsed assembly does nothing")
+
+
+@SUITE.case("17 the bill of materials counts Base 1, Block 1 and Pin 2, and its CSV has four lines")
+def bill_of_materials(ctx):
+    doc = ctx.doc
+    yield 2
+    listed = json.loads(str(ctx.api.Bom()))
+    h.equal([(item["item"], item["part"], item["quantity"]) for item in listed["lines"]],
+            [(1, "Base", 1), (2, "Block", 1), (3, "Pin", 2)], "the lines")
+    h.equal(listed["total"], 4, "the components counted")
+    h.equal([item["source"] for item in listed["lines"]], ["", "", ""], "no part is linked to a file")
+
+    outcome = ctx.run("_AsmBom")
+    h.equal(outcome["result"], "Success", "AsmBom: %s" % outcome["printed"])
+    for line in ("Bill of materials: 3 parts, 4 components.", "Item  Part   Quantity", "1  Base          1",
+                 "2  Block         1", "3  Pin           2"):
+        h.contains(outcome["printed"], line, "what AsmBom printed")
+
+    path = ctx.artifact_path("regression-bom-%s.csv" % ctx.runtime)
+    if os.path.exists(path):
+        os.remove(path)
+    written = ctx.run('_-AsmBom _File "%s" _Enter' % path)
+    yield 2
+    h.equal(written["result"], "Success", "AsmBom to a file: %s" % written["printed"])
+    h.ok(os.path.exists(path), "the CSV file was written")
+    ctx.artifact(os.path.basename(path), "the demo assembly's bill of materials")
+    text = h.read_text(path)
+    h.ok(text.startswith("\xef\xbb\xbf"), "the file starts with the UTF-8 mark")
+    lines = [line for line in text[3:].replace("\r\n", "\n").split("\n") if line]
+    h.equal(len(lines), 4, "the CSV's lines")
+    h.equal(lines, ["Item,Part,Quantity,Description,Source", "1,Base,1,,", "2,Block,1,,", "3,Pin,2,,"], "the CSV")
+
+    # Output=File asks for the path once the options are done.
+    os.remove(path)
+    again = ctx.run('_-AsmBom _Output=_File _Enter "%s"' % path)
+    yield 2
+    h.equal(again["result"], "Success", "AsmBom with Output=File: %s" % again["printed"])
+    h.ok(os.path.exists(path), "the CSV file was written again")
+
+    missing = ctx.run('_-AsmBom _File "%s" _Enter' % os.path.join(ctx.artifacts_dir, "no-such-folder", "bom.csv"))
+    yield 2
+    h.equal(missing["result"], "Failure", "a folder that does not exist fails")
+    h.contains(missing["printed"], "was not written", "and the command says so")

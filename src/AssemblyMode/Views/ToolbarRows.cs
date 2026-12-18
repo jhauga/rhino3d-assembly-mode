@@ -52,6 +52,10 @@ namespace AssemblyMode.Views
       Button(Mates, "lock", "Lock", "Lk", "AsmLock", "Pick two components to hold as they stand to each other."),
 
       Button(Tools, "solve", "Solve", "So", "AsmSolve", "Nothing to pick. Solves every mate and prints the report."),
+      Button(Tools, "freedom", "Freedom", "Fr", "AsmDof", "Nothing to pick. Prints how each component can still move."),
+      Button(Tools, "interference", "Interference", "If", "AsmInterference", "Select two or more components, or none for all. Prints the pairs that overlap."),
+      Button(Tools, "explode", "Explode", "Ex", "AsmExplode", "Nothing to pick. Spreads the components apart, or brings them back."),
+      Button(Tools, "bom", "Bill of materials", "Bm", "AsmBom", "Nothing to pick. Lists the parts and how many there are of each."),
       Button(Tools, "options", "Options", "Op", "AsmOptions", "Nothing to pick. Sets solving after moves and the highlight colour."),
     };
 
@@ -78,7 +82,8 @@ namespace AssemblyMode.Views
   ///   Mates       [Mt][Co][Cc][Di]
   ///               [An][Pa][Pe][Ta]
   ///               [In][Lk]
-  ///   Tools       [So][Op]
+  ///   Tools       [So][Fr][If][Ex]
+  ///               [Bm][Op]
   ///
   /// The buttons sit on a 4 pixel grid: 28 pixel buttons, 4 pixels between two
   /// buttons and 8 between two groups, so a group reads as one thing without a box
