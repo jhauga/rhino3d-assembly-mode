@@ -778,6 +778,30 @@ def pictures(ctx):
     doc.Objects.UnselectAll()
 
 
+@SUITE.case("a panel closed with work still waiting does nothing later, and throws nothing")
+def closed_with_work_waiting(ctx):
+    import Eto.Drawing as ED
+    form, extra, close_form = floating_panel(ctx, 260, 500)
+    yield 6
+    Rhino.RhinoApp.ClearCommandHistoryWindow()
+    # Selecting a row and changing the width both put work off until the layout has
+    # settled. The panel is closed before that work runs.
+    h.equal(int(extra.SelectRows("mate:Insert1")), 1, "a row is selected in the extra panel")
+    form.ClientSize = ED.Size(240, 480)
+    close_form()
+    yield 6
+    h.ok("Assembly Mode:" not in h.history(), "the closed panel said nothing: %s" % h.history()[-300:])
+
+    # A command makes Rhino run whatever is still waiting; nothing may come out of it.
+    outcome = ctx.run("_-AsmOptions _AutoSolve=_On _Enter")
+    yield 3
+    h.equal(outcome["result"], "Success", "a command after the panel closed: %s" % outcome["printed"])
+    h.ok("could not be laid out" not in outcome["printed"], "nothing was left to lay out")
+    h.equal(shown(panel_of(ctx))["listening"], True, "the docked panel still listens")
+    panel_of(ctx).SelectRows("")
+    yield 2
+
+
 # ---- Documents --------------------------------------------------------------
 
 

@@ -102,10 +102,11 @@ def selected_suites():
     return names
 
 
-def close_now():
+def leave_model():
     """
-    Closes Rhino without a save prompt. A new empty document replaces the test
-    model first, so nothing a case changed can ask to be saved at exit.
+    Replaces the test model with a new empty one, so nothing a case changed can
+    ask to be saved at exit. Returns None, or what went wrong. Closing a document
+    runs the plugin's own handlers, so an exception here is the plugin's.
     """
     try:
         scriptcontext.doc.Modified = False
@@ -116,7 +117,15 @@ def close_now():
             Rhino.RhinoApp.RunScript("_-New _None", True)
             Rhino.RhinoDoc.ActiveDoc.Modified = False
     except Exception:
-        append_log("could not start a new document before closing:\n" + traceback.format_exc())
+        return traceback.format_exc()
+    return None
+
+
+def close_now():
+    """Closes Rhino without a save prompt."""
+    problem = leave_model()
+    if problem is not None:
+        append_log("could not start a new document before closing:\n" + problem)
     Rhino.RhinoApp.Exit(False)
 
 
@@ -172,8 +181,18 @@ def main():
         except Exception:
             append_log(traceback.format_exc())
         put_back()
+        # Leaving the test model is the last thing the plugin is asked to do, and it
+        # counts: a failure there is an error of the run, not a line in a log.
+        problem = leave_model()
+        if problem is not None:
+            append_log("ERROR harness / leave the test model\n" + problem)
+            report["results"].append({"suite": "harness", "case": "leave the test model", "status": "error",
+                                      "message": problem, "seconds": 0})
+            report["counts"]["error"] = report["counts"]["error"] + 1
+            report["total"] = report["total"] + 1
+            report["ok"] = False
         write_report(report)
-        close_rhino()
+        Rhino.RhinoApp.Exit(False)
 
     try:
         import asm_harness as h

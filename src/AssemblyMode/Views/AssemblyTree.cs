@@ -505,7 +505,15 @@ namespace AssemblyMode.Views
       Application.Instance.AsyncInvoke(() =>
       {
         _fitWaiting = false;
-        Fit();
+        // This runs from Rhino's own message loop, where nothing may be thrown.
+        try
+        {
+          Fit();
+        }
+        catch (Exception ex)
+        {
+          RhinoApp.WriteLine("Assembly Mode: the tree could not be laid out. " + ex.Message);
+        }
       });
     }
 
@@ -515,6 +523,9 @@ namespace AssemblyMode.Views
     /// </summary>
     void Fit()
     {
+      // A tree whose panel was closed has no columns left to size.
+      if (_grid.IsDisposed)
+        return;
       var items = _grid.DataStore as TreeGridItemCollection;
       if (_width <= 0 || items == null)
         return;

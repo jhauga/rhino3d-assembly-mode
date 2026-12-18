@@ -132,6 +132,7 @@ namespace AssemblyMode.Views
     AssemblyDoc _watched;
     bool _dark;
     bool _arrangeWaiting;
+    bool _closed;
     int _updating;
     int _selecting;
 
@@ -291,7 +292,7 @@ namespace AssemblyMode.Views
     void Refresh()
     {
       RhinoDoc doc = Doc;
-      if (doc == null)
+      if (doc == null || Gone)
         return;
 
       PanelView view;
@@ -354,9 +355,18 @@ namespace AssemblyMode.Views
       }
     }
 
+    /// <summary>
+    /// True once Rhino has closed the panel for good. Work that was put off until
+    /// later can still arrive after that, and must then do nothing: a closed panel's
+    /// controls are gone.
+    /// </summary>
+    bool Gone => _closed || IsDisposed;
+
     /// <summary>Lays the toolbar's rows and the tree's columns out for the panel's width.</summary>
     void Arrange()
     {
+      if (Gone)
+        return;
       int inner = InnerWidth;
       if (inner <= 0)
         return;
@@ -376,7 +386,15 @@ namespace AssemblyMode.Views
       Application.Instance.AsyncInvoke(() =>
       {
         _arrangeWaiting = false;
-        Arrange();
+        // This runs from Rhino's own message loop, where nothing may be thrown.
+        try
+        {
+          Arrange();
+        }
+        catch (Exception ex)
+        {
+          RhinoApp.WriteLine("Assembly Mode: the panel could not be laid out. " + ex.Message);
+        }
       });
     }
 
@@ -490,7 +508,7 @@ namespace AssemblyMode.Views
     void SelectRowsOfSelectedObjects()
     {
       RhinoDoc doc = Doc;
-      if (doc == null || !_view.ModeOn)
+      if (doc == null || Gone || !_view.ModeOn)
         return;
 
       var picked = new HashSet<string>(StringComparer.Ordinal);
@@ -852,11 +870,13 @@ namespace AssemblyMode.Views
       RhinoDoc.CloseDocument += OnDocumentClosed;
     }
 
-    /// <summary>A panel whose document is gone has nothing left to listen to.</summary>
+    /// <summary>A panel whose document is gone has nothing left to listen to, or to show.</summary>
     void OnDocumentClosed(object sender, DocumentEventArgs e)
     {
-      if (e.DocumentSerialNumber == _docSerial)
-        StopListening();
+      if (e.DocumentSerialNumber != _docSerial)
+        return;
+      _closed = true;
+      StopListening();
     }
 
     void StopListening()
@@ -881,6 +901,11 @@ namespace AssemblyMode.Views
     {
       try
       {
+        if (IsDisposed)
+          return;
+        // Rhino shows a panel again after it said it was closing it, when the
+        // panel's tab is brought back.
+        _closed = false;
         if (documentSerialNumber != 0 && documentSerialNumber != _docSerial)
         {
           StopListening();
@@ -899,6 +924,10 @@ namespace AssemblyMode.Views
 
     public void PanelHidden(uint documentSerialNumber, ShowPanelReason reason) => StopListening();
 
-    public void PanelClosing(uint documentSerialNumber, bool onCloseDocument) => StopListening();
+    public void PanelClosing(uint documentSerialNumber, bool onCloseDocument)
+    {
+      _closed = true;
+      StopListening();
+    }
   }
 }

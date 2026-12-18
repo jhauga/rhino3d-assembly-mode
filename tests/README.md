@@ -97,10 +97,12 @@ panel's `Snapshot`.
 A macro that leaves a command waiting for input is cancelled after 15 seconds,
 and a case that has not finished after 90 seconds is recorded as an error.
 
-When the last case is done the runner writes
-`tests/artifacts/rhino-report-<runtime>.json` and `rhino-tests-<runtime>.log`,
-puts the plugin's saved settings, the panel and the window back as they were,
-and closes Rhino. Rhino's exit code says nothing about the results, so
+When the last case is done the runner puts the plugin's saved settings, the
+panel and the window back as they were, replaces the test model with an empty
+one, writes `tests/artifacts/rhino-report-<runtime>.json` and
+`rhino-tests-<runtime>.log`, and closes Rhino. Closing the test model runs the
+plugin's own handlers, so an exception there is recorded as an error of the
+run. Rhino's exit code says nothing about the results, so
 `run-tests.ps1` reads the report. A suite that was asked for and does not exist
 is an error in the report, not a suite that is skipped.
 

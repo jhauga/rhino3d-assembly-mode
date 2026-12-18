@@ -51,14 +51,16 @@ namespace AssemblyMode.Views
         return;
       Application.Instance.AsyncInvoke(() =>
       {
+        // This runs from Rhino's own message loop, where nothing may be thrown.
         try
         {
           Run(macro);
-        }
-        finally
-        {
           if (after != null)
             after();
+        }
+        catch (Exception ex)
+        {
+          RhinoApp.WriteLine("Assembly Mode: " + ex.Message);
         }
       });
     }
