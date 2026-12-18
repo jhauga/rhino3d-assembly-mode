@@ -456,6 +456,7 @@ namespace AssemblyMode.Core.Runtime
         SolveReport refused = Check(doc);
         refused.Message = message;
         state.LastReport = refused;
+        state.RaiseChanged();
         return false;
       }
 
@@ -522,6 +523,7 @@ namespace AssemblyMode.Core.Runtime
           SolveReport refused = Check(doc);
           refused.Message = message;
           state.LastReport = refused;
+          state.RaiseChanged();
           return false;
         }
       }
@@ -1091,17 +1093,27 @@ namespace AssemblyMode.Core.Runtime
           Align = mate.Align,
           A = Describe(prepared, mate.A),
           B = Describe(prepared, mate.B),
+          ComponentA = mate.A.Component,
+          ComponentB = mate.B.Component,
+          OwnerA = Owner(prepared, mate.A),
+          OwnerB = Owner(prepared, mate.B),
+          HasValue = mate.HasValue,
         };
         MateStatus preset;
         int index = prepared.IndexOf(mate.Name);
         if (prepared.Preset.TryGetValue(mate.Name, out preset))
         {
           entry.Status = preset;
+          // Left out of solving, so its form is not known here; only a lock and an
+          // angle are sure to have no alignment to set.
+          entry.UsesAlign = mate.Type != MateType.Lock && mate.Type != MateType.Angle;
         }
         else if (index >= 0)
         {
           entry.Status = result.Constraints[index].Satisfied ? MateStatus.Solved : MateStatus.Conflict;
           entry.Residual = result.Constraints[index].Residual;
+          MateForm form = prepared.Constraints[index].Form;
+          entry.UsesAlign = MateRules.UsesAlignment(form) || MateRules.UsesSide(form);
         }
         else
         {
@@ -1130,22 +1142,22 @@ namespace AssemblyMode.Core.Runtime
     /// <summary>A reference in words: the component's name and what was picked on it.</summary>
     static string Describe(Prepared prepared, GeomRef reference)
     {
-      string owner;
-      if (reference.IsWorld)
-      {
-        owner = "World";
-      }
-      else
-      {
-        ComponentInfo component;
-        owner = prepared.ById.TryGetValue(reference.Component, out component) ? component.Name : "(missing)";
-      }
+      string owner = Owner(prepared, reference);
 
       if (reference.Kind == RefKind.Body)
         return owner;
       if (reference.Kind.IsFrame())
         return owner + " " + reference.Kind;
       return owner + " " + (reference.Signature == null ? reference.Kind.ToString().ToLowerInvariant() : reference.Signature.Word);
+    }
+
+    /// <summary>The name of the component a reference is on, or World.</summary>
+    static string Owner(Prepared prepared, GeomRef reference)
+    {
+      if (reference.IsWorld)
+        return "World";
+      ComponentInfo component;
+      return prepared.ById.TryGetValue(reference.Component, out component) ? component.Name : "(missing)";
     }
 
     // ---- Names ------------------------------------------------------------------

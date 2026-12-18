@@ -11,13 +11,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The repository: README with Getting Started, MIT license, roadmap in
   TODO.md, documentation site and its Pages workflow, logo and icon.
 - The plugin loads in Rhino 8 at startup and registers the Assembly Mode
-  panel, which shows a header, an empty tree and the version.
+  panel.
 - The `AssemblyMode` command, which opens the panel.
 - A scripting object, reached with `RhinoApp.GetPlugInObject("AssemblyMode")`,
   that reports the plugin's version.
-- A unit test project, a smoke suite and a regression suite that run inside
-  Rhino, the launcher `tests/run-tests.ps1` for all three, and a workflow
-  that builds the plugin and runs the unit tests.
+- A unit test project, and a smoke suite, a regression suite and a ui suite
+  that run inside Rhino, the launcher `tests/run-tests.ps1` for all four,
+  and a workflow that builds the plugin and runs the unit tests.
 - Components: `AsmMakeComponent` turns selected objects into a block and a
   component in place, or marks selected block instances as components; the
   first component of a model is grounded. `AsmGround` grounds or frees a
@@ -48,3 +48,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Mates stay solved after Rhino's own Move, Rotate and gumball: the moved
   part leads and the parts mated to it follow, in an undo step of its own.
   `AsmOptions` turns this off and on and sets the highlight colour.
+- The Assembly Mode panel: a switch for the mode with a one-line summary, a
+  toolbar with a button for each command in three groups that wrap to the
+  panel's width, a tree of the components and the mates with their
+  statuses, an editor for the selected mate, and a box for solving after
+  moves. The panel stays usable 220 pixels wide and scrolls when it is too
+  short.
+- Selecting a component in the tree selects it in the viewport and the
+  other way round. Selecting a mate draws its two references in the
+  viewport and opens it in the editor.
+- The tree's menu grounds, drags, removes and zooms to components, and
+  edits, flips, suppresses and deletes mates. Delete in the tree deletes the
+  selected mates.
+- Every button and menu entry of the panel runs a command, so each action
+  undoes on its own and can be typed or scripted just the same.
+- The scripting object's `PanelSnapshot` reports what the panel shows as
+  JSON.

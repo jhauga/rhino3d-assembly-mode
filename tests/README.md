@@ -1,12 +1,13 @@
 # Tests
 
-Three suites, in the order they should fail in:
+Four suites, in the order they should fail in:
 
 | Suite | Runs in | Covers |
 | --- | --- | --- |
 | `unit` | `dotnet test`, no Rhino needed | the plain C# under `src/AssemblyMode/Core` that never references RhinoCommon |
 | `smoke` | Rhino 8 | the plugin loads at startup from the build output, its commands are registered and belong to it alone, the scripting object answers, the panel opens and closes, the version is the same everywhere it is written |
 | `regression` | Rhino 8 | a small demo assembly end to end: components, mates and the placements they solve to, a refused mate, editing, suppressing, deleting and undoing, nested blocks, save and reopen, and each command in its scripted form |
+| `ui` | Rhino 8 | the panel on the demo assembly: its rows and statuses are the report's, every button and menu entry runs the command it names, the selection goes both ways between the tree and the viewport, the editor changes a mate, and the panel follows undo, a new model and a reopened one |
 
 ## Running them
 
@@ -20,7 +21,7 @@ powershell -File tests\run-tests.ps1 -Suite regression -Runtime net8 -SkipBuild
 
 | Parameter | Values |
 | --- | --- |
-| `-Suite` | `all` (default), `unit`, `rhino` (every suite that runs inside Rhino), `smoke`, `regression`; comma separated values work |
+| `-Suite` | `all` (default), `unit`, `rhino` (every suite that runs inside Rhino), `smoke`, `regression`, `ui`; comma separated values work |
 | `-Runtime` | `both` (default), `net8`, `net10`, `default` (whatever Rhino is set to) |
 | `-SkipBuild` | skips the Release build before the in-Rhino suites |
 | `-Template` | the `.3dm` to start from; Rhino opens a copy of it |
@@ -90,6 +91,9 @@ def panel_opens(ctx):
 | `h.until(condition, seconds, "what")` | waits until the condition holds, and fails the case after that many seconds |
 
 No case sends keys or mouse clicks: another program may be in front of Rhino.
+The ui suite presses a control through the panel's own `Invoke`, which does
+what a click on that control does, and reads what the controls show from the
+panel's `Snapshot`.
 A macro that leaves a command waiting for input is cancelled after 15 seconds,
 and a case that has not finished after 90 seconds is recorded as an error.
 
@@ -124,7 +128,8 @@ is an error in the report, not a suite that is skipped.
 | `rhino/asm_harness.py` | the timer-driven runner, the assertions, the guards for the saved settings, the panel and the window, and captures of the panel (drawn offscreen, so nothing that covers Rhino can appear in them) |
 | `rhino/asm_smoke.py` | the smoke suite |
 | `rhino/asm_regression.py` | the regression suite; its cases run in order on one document and build on each other |
-| `rhino/asm_model.py` | the three demo parts (a base, a block and a pin) and the helpers the suites share |
+| `rhino/asm_ui.py` | the ui suite; it builds the demo assembly in a new model, opens the panel on it, and saves captures of the panel |
+| `rhino/asm_model.py` | the three demo parts (a base, a block and a pin), the demo assembly built from them, and the helpers the suites share |
 | `artifacts/` | reports, logs, models and captures of the last run (not committed) |
 
 The in-Rhino scripts run under IronPython 2.7, so they stay ASCII.

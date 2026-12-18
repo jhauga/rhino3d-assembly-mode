@@ -18,6 +18,20 @@ namespace AssemblyMode.Core.Runtime
     public string B;
     public double Value;
     public Align Align;
+
+    /// <summary>The component each reference is on, or an empty id for the world.</summary>
+    public Guid ComponentA;
+    public Guid ComponentB;
+
+    /// <summary>The name of the component each reference is on, or World.</summary>
+    public string OwnerA;
+    public string OwnerB;
+
+    /// <summary>True when the alignment changes what the mate asks for.</summary>
+    public bool UsesAlign;
+
+    /// <summary>True when the type takes a value the user can edit.</summary>
+    public bool HasValue;
   }
 
   /// <summary>One component in a report.</summary>

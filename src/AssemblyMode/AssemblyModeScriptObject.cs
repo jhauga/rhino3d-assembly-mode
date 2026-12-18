@@ -262,6 +262,21 @@ namespace AssemblyMode
       }
     }
 
+    /// <summary>
+    /// The panel as JSON, whether it is open or not: modeOn, summary, status,
+    /// autoSolve, version, tree (the rows as the panel lists them, each with id,
+    /// kind, text, name, status and children), toolbar (each button's id, group,
+    /// label, command, tooltip and macro), controls (the other controls, each with
+    /// the command it runs and its macro), icons (the pictures' colours and their
+    /// contrast on a light and a dark panel), and panel: what the open panel's own
+    /// controls show, or null while it is closed.
+    /// </summary>
+    public string PanelSnapshot()
+    {
+      RhinoDoc doc = Doc;
+      return doc == null ? "{}" : Views.AssemblyModePanel.SnapshotJson(doc);
+    }
+
     /// <summary>The model as it is stored with the document, as JSON.</summary>
     public string ModelJson
     {

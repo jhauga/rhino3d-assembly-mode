@@ -34,6 +34,7 @@ import scriptcontext
 SUITE_MODULES = [
     ("smoke", ["asm_smoke"]),
     ("regression", ["asm_regression"]),
+    ("ui", ["asm_ui"]),
 ]
 
 

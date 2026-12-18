@@ -164,3 +164,55 @@ def statuses(api):
 
 def model(api):
     return json.loads(str(api.ModelJson))
+
+
+# ---- The demo assembly ------------------------------------------------------
+
+
+def _made(api, value, what):
+    text = str(value)
+    if len(text) == 0:
+        raise RuntimeError("%s failed: %s" % (what, api.LastMessage))
+    return text
+
+
+def build_demo(api, doc):
+    """
+    Builds the demo assembly in the document and returns the components' ids by
+    name: Base:1 grounded, Block:1 seated on it by three mates, Pin:1 inserted
+    into the Block and Pin:2 seated in the Base's second hole. Six mates:
+    Coincident1, Concentric1, Parallel1, Insert1, Concentric2 and Coincident2.
+    """
+    tolerance = doc.ModelAbsoluteTolerance
+    ids = {}
+    ids["Base:1"] = _made(api, api.MakeComponent(add_solid(doc, base_solid(tolerance), "Base solid"), "Base"), "Base")
+    ids["Block:1"] = _made(api, api.MakeComponent(add_solid(doc, block_solid(tolerance), "Block solid"), "Block"), "Block")
+    ids["Pin:1"] = _made(api, api.MakeComponent(add_solid(doc, pin_solid(tolerance), "Pin solid"), "Pin"), "Pin")
+    definition = find(doc, ids["Pin:1"]).InstanceDefinition
+    loose = str(doc.Objects.AddInstanceObject(definition.Index, G.Transform.Translation(150, 0, 0)))
+    ids["Pin:2"] = _made(api, api.MakeComponent(loose, ""), "the second pin")
+
+    # Every free part starts off its seat, so the mates have work to do.
+    move(doc, ids["Block:1"], knocked(25, (1, 1, 1), (70, -30, 40)))
+    move(doc, ids["Pin:1"], knocked(30, (1, 0, 0), (60, 10, 50)))
+    move(doc, ids["Pin:2"], knocked(-40, (0, 1, 0), (-30, 80, 20)))
+
+    def mate(kind, a, ref_a, b, ref_b, align):
+        _made(api, api.AddMate(kind, a, ref_a, b, ref_b, 0.0, align), "%s between %s and %s" % (kind, a, b))
+
+    block, pin, second = ids["Block:1"], ids["Pin:1"], ids["Pin:2"]
+    mate("Coincident", "Base:1", "face:40,40,10", "Block:1", local(doc, block, "face", 22, 8, 0), "AntiAligned")
+    mate("Concentric", "Base:1", "face:25.1,25,5", "Block:1", local(doc, block, "face", 20.1, 15, 10), "")
+    mate("Parallel", "Base:1", "face:0,40,5", "Block:1", local(doc, block, "face", 0, 22, 10), "Aligned")
+    mate("Insert", "Block:1", "edge:20,30.1,30", "Pin:1", local(doc, pin, "edge", 0, 5, 30), "AntiAligned")
+    mate("Concentric", "Base:1", "face:65.1,25,5", "Pin:2", local(doc, second, "face", 0, 5, 15), "")
+    mate("Coincident", "Base:1", "face:40,40,10", "Pin:2", local(doc, second, "face", 0, 6.5, 30), "AntiAligned")
+    return ids
+
+
+def add_spare_block(api, doc, block_id, shift):
+    """Another instance of the Block's block, made a component. Returns its id and its name."""
+    definition = find(doc, block_id).InstanceDefinition
+    spare = str(doc.Objects.AddInstanceObject(definition.Index, G.Transform.Translation(*shift)))
+    _made(api, api.MakeComponent(spare, ""), "the spare block")
+    return spare, str(find(doc, spare).Attributes.Name)

@@ -2,7 +2,7 @@
 
 ## Current
 
-- [ ] Open the Assembly Mode panel and turn the mode on and off
+- [x] Open the Assembly Mode panel and turn the mode on and off
   - From: Components
 - [x] Make a component from selected objects
   - From: Components
@@ -10,7 +10,7 @@
   - From: Components
 - [x] Ground and unground a component
   - From: Components
-- [ ] Show components and mates in the panel tree
+- [x] Show components and mates in the panel tree
   - From: Components
 
 ## Components
